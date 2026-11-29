@@ -11,7 +11,7 @@
   'use strict';
 
   /* 构建标识：与 index.html 中 schedule.js?v= 保持一致，便于排查"页面已更新但脚本仍是旧缓存"的问题 */
-  global.SCHED_BUILD = '20261120a';
+  global.SCHED_BUILD = '20261128a';
   try { console.info('[排产] schedule.js 构建 ' + global.SCHED_BUILD); } catch (e) {}
 
   /* ---------------- 通用工具 ---------------- */
@@ -91,7 +91,7 @@
     worksections: [], capacities: [], lineMap: {}, tasks: [], orders: [],
     cfg: { start: todayStr(), hours: 8, days: 3, batchMax: 0, incChange: true, incPick: true, confirmer: '' },
     demand: [], missing: [], planRows: [],
-    keyword: '', lineFilter: '', sourceFilter: '', statusFilter: '',
+    keyword: '', lineFilter: '', sourceFilter: '', deviceFilter: '', statusFilter: '',
     lineKeyword: '', lineEdits: {},
     dayTab: '', dayFilter: 'confirmed', expanded: {}, expandedBatches: {},
     dayOverrides: {}, /* 人工调整：{ '日期|物料编码': { qty } } */
@@ -725,6 +725,7 @@
     var kw = state.keyword.toLowerCase();
     if (kw && (r.code + ' ' + r.name + ' ' + r.series).toLowerCase().indexOf(kw) < 0) return false;
     if (state.lineFilter && r.line !== state.lineFilter) return false;
+    if (state.deviceFilter && (r.deviceType || '手工生产组') !== state.deviceFilter) return false;
     if (state.sourceFilter) {
       var key = state.sourceFilter === '备货' ? '备货' : state.sourceFilter;
       if (!r.sources[key]) return false;
@@ -735,7 +736,20 @@
     return true;
   }
 
+  /* 根据当前需求行动态生成「设备组」筛选下拉（未标记设备组归为「手工生产组」） */
+  function renderDeviceFilterOptions() {
+    var sel = $('#sched-device-filter'); if (!sel) return;
+    var set = {};
+    (state.demand || []).forEach(function (r) { set[r.deviceType || '手工生产组'] = true; });
+    var keys = Object.keys(set).sort();
+    var cur = state.deviceFilter;
+    sel.innerHTML = '<option value="">全部设备组</option>'
+      + keys.map(function (k) { return '<option value="' + esc(k) + '">' + esc(k) + '</option>'; }).join('');
+    if (keys.indexOf(cur) >= 0) { sel.value = cur; } else { sel.value = ''; state.deviceFilter = ''; }
+  }
+
   function renderDemand() {
+    renderDeviceFilterOptions();
     var tb = $('#sched-demand-table tbody'); if (!tb) return;
     var list = state.demand.filter(demandMatches);
     if (!list.length) {
@@ -912,35 +926,53 @@
     var body = $('#sched-day-body');
     if (!body) return;
     var dates = state.dates || [];
-    if (!dates.length) { body.innerHTML = ''; return; }
+    var mode = state.dayFilter || 'confirmed';
+    if (!dates.length && mode !== 'allPending') { body.innerHTML = ''; return; }
 
     var date = state.dayTab;
-    /* 建议的排产任务（按排产日期 = 当天） */
     var allTasks = [];
-    var dt = state.dayTasks[date] || {};
-    Object.keys(dt).forEach(function (lineCode) {
-      (dt[lineCode] || []).forEach(function (t) {
-        /* 只取状态=建议的；已确认的改从订单表按投料日期取 */
-        if (t.status === '建议') allTasks.push(t);
+    if (mode === 'allPending') {
+      /* 全部待生产订单：跨所有日期，按投料日期展示（不区分选中的日期 tab） */
+      (state.orders || []).forEach(function (o) {
+        if (o.状态 !== '待生产') return;
+        var invest = o.投料日期 || o.排产日期 || '';
+        allTasks.push({
+          date: invest, line: o.生产线 || '', code: o.物料编码,
+          qty: +o.计划数量 || 0, hours: 0, priority: 9, source: (o.类型 === '期初' ? '期初' : '排产'),
+          sectionCode: o.工段编号 || '', status: '已确认',
+          orderId: o.id, investDate: invest
+        });
       });
-    });
-    /* 已确认/已完工的订单，按订单里的投料日期匹配当天 */
-    (state.orders || []).forEach(function (o) {
-      var invest = o.投料日期 || o.排产日期 || '';
-      if (invest !== date) return;
-      if (o.状态 !== '待生产' && o.状态 !== '已完工') return;
-      allTasks.push({
-        date: date, line: o.生产线 || '', code: o.物料编码,
-        qty: +o.计划数量 || 0, hours: 0, priority: 9, source: (o.类型 === '期初' ? '期初' : '排产'),
-        sectionCode: o.工段编号 || '', status: o.状态 === '已完工' ? '已完工' : '已确认',
-        orderId: o.id, investDate: invest
+      allTasks.sort(function (a, b) {
+        return (a.investDate > b.investDate ? 1 : (a.investDate < b.investDate ? -1 : 0))
+          || ((a.priority || 9) - (b.priority || 9));
       });
-    });
-    allTasks.sort(function (a, b) { return (a.priority || 9) - (b.priority || 9); });
-    /* 按筛选模式过滤卡片内任务：默认只看已确认；全部 = 已确认+建议 */
-    var mode = state.dayFilter || 'confirmed';
-    if (mode === 'confirmed') {
-      allTasks = allTasks.filter(function (t) { return t.status === '已确认'; });
+    } else {
+      /* 建议的排产任务（按排产日期 = 当天） */
+      var dt = state.dayTasks[date] || {};
+      Object.keys(dt).forEach(function (lineCode) {
+        (dt[lineCode] || []).forEach(function (t) {
+          /* 只取状态=建议的；已确认的改从订单表按投料日期取 */
+          if (t.status === '建议') allTasks.push(t);
+        });
+      });
+      /* 已确认/已完工的订单，按订单里的投料日期匹配当天 */
+      (state.orders || []).forEach(function (o) {
+        var invest = o.投料日期 || o.排产日期 || '';
+        if (invest !== date) return;
+        if (o.状态 !== '待生产' && o.状态 !== '已完工') return;
+        allTasks.push({
+          date: date, line: o.生产线 || '', code: o.物料编码,
+          qty: +o.计划数量 || 0, hours: 0, priority: 9, source: (o.类型 === '期初' ? '期初' : '排产'),
+          sectionCode: o.工段编号 || '', status: o.状态 === '已完工' ? '已完工' : '已确认',
+          orderId: o.id, investDate: invest
+        });
+      });
+      allTasks.sort(function (a, b) { return (a.priority || 9) - (b.priority || 9); });
+      /* 按筛选模式过滤卡片内任务：默认只看已确认；全部 = 已确认+建议 */
+      if (mode === 'confirmed') {
+        allTasks = allTasks.filter(function (t) { return t.status === '已确认'; });
+      }
     }
     var groups = {};
     allTasks.forEach(function (t) {
@@ -951,25 +983,29 @@
     });
 
     if (!Object.keys(groups).length) {
-      var tip = mode === 'confirmed'
-        ? ((state.dayTasks[date] && Object.keys(state.dayTasks[date]).length)
-            ? '该日暂无已确认的排产任务（当前筛选「仅已确认」，点「全部」可同时看建议）'
-            : '该日暂无排产任务')
-        : '该日暂无排产任务';
+      var tip = mode === 'allPending'
+        ? '暂无待生产订单（已确认未完工的生产订单才会显示在这里）'
+        : (mode === 'confirmed'
+            ? ((state.dayTasks[date] && Object.keys(state.dayTasks[date]).length)
+                ? '该日暂无已确认的排产任务（当前筛选「仅已确认」，点「全部」可同时看建议）'
+                : '该日暂无排产任务')
+            : '该日暂无排产任务');
       body.innerHTML = '<div class="empty">' + tip + '</div>';
       return;
     }
 
     var cards = '';
+    var showDate = mode === 'allPending';  /* 全部待生产订单视图下额外展示投料日期 */
     Object.keys(groups).forEach(function (gkey) {
       var list = groups[gkey];
-      var sugInGroup = list.filter(function (t) { return t.status === '建议'; }).length;
       var cls = gkey === '手工生产组' ? ' sched-manual-card' : '';
       cards += '<div class="sched-line-card' + cls + '">'
         + '<div class="sched-line-card-head"><b>' + esc(gkey) + '</b>'
         + '<span class="sched-load">' + list.length + ' SKU</span></div>'
         + '<table class="grid sched-day-group-table"><thead><tr>'
-        + '<th class="code">物料编码</th><th>物料名称</th><th class="num">计划(箱)</th></tr></thead><tbody>'
+        + '<th class="code">物料编码</th><th>物料名称</th>'
+        + (showDate ? '<th>投料日期</th>' : '')
+        + '<th class="num">计划(箱)</th></tr></thead><tbody>'
         + list.map(function (t) {
           var nm = (state.matMap[t.code] || {}).物料名称 || '';
           var ov = state.dayOverrides[t.date + '|' + t.code];
@@ -980,6 +1016,7 @@
           return '<tr>'
             + '<td class="code">' + esc(t.code) + '</td>'
             + '<td><span class="sched-name-cell" title="' + esc(nm) + '"><span class="cell-ellipsis" style="max-width:100%">' + esc(nm) + '</span>' + statusTag + '</span></td>'
+            + (showDate ? '<td>' + esc(t.investDate || '—') + '</td>' : '')
             + '<td class="num">' + fmtNum(qtyDisp) + '</td></tr>';
         }).join('')
         + '</tbody></table>'
@@ -1774,6 +1811,8 @@
     $('#sched-search').addEventListener('input', function () { state.keyword = this.value.trim(); renderDemand(); });
     $('#sched-line-filter').addEventListener('change', function () { state.lineFilter = this.value; renderDemand(); });
     $('#sched-source-filter').addEventListener('change', function () { state.sourceFilter = this.value; renderDemand(); });
+    var df = $('#sched-device-filter');
+    if (df) df.addEventListener('change', function () { state.deviceFilter = this.value; renderDemand(); });
 
     $('#sched-status-filter').addEventListener('click', function (e) {
       var btn = e.target.closest('button[data-st]');
