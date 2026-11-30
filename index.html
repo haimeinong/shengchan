@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="库存看板">
-<link rel="stylesheet" href="assets/css/style.css?v=20261130a">
+<link rel="stylesheet" href="assets/css/style.css?v=20261130b">
 </head>
 <body>
 <div class="app">
@@ -699,6 +699,14 @@
         </div>
       </section>
       <section class="view" id="view-schedule">
+        <div class="filter-bar cap-tab-bar" id="sched-tab-bar">
+          <span class="seg">
+            <button class="sched-tab active" data-sched-tab="final">成品排产</button>
+            <button class="sched-tab" data-sched-tab="semi">半成品排产</button>
+          </span>
+        </div>
+
+        <div id="sched-tab-final">
         <div class="kpi-grid">
           <div class="kpi-card"><div class="kpi-label">待排产 SKU</div><div class="kpi-value" id="sched-kpi-sku">–</div><div class="kpi-foot">确认天数内未排完的成品</div></div>
           <div class="kpi-card"><div class="kpi-label">待排产数量（箱）</div><div class="kpi-value" id="sched-kpi-qty">–</div><div class="kpi-foot">需求数量 − 已排数量</div></div>
@@ -879,6 +887,133 @@
             </div>
           </div>
         </div>
+        </div><!-- /#sched-tab-final -->
+
+        <div id="sched-tab-semi" hidden>
+          <div class="kpi-grid">
+            <div class="kpi-card"><div class="kpi-label">待排半成品 SKU</div><div class="kpi-value" id="ss-kpi-sku">–</div><div class="kpi-foot">缺口未排完的半成品</div></div>
+            <div class="kpi-card"><div class="kpi-label">待排数量</div><div class="kpi-value" id="ss-kpi-qty">–</div><div class="kpi-foot">单位取物料主数据「主单位」</div></div>
+            <div class="kpi-card"><div class="kpi-label">预计总工时（小时）</div><div class="kpi-value" id="ss-kpi-hours">–</div><div class="kpi-foot">按半成品产能档案每小时产量估算</div></div>
+            <div class="kpi-card warn"><div class="kpi-label">产能未配置</div><div class="kpi-value" id="ss-kpi-unmapped">–</div><div class="kpi-foot">缺工段/每小时产量的半成品</div></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>半成品排产参数<span class="hint">需求 = 已确认月计划待产 × 单耗 − 半成品库存 − 半成品在途 · 产能取半成品产能档案（单位/小时） · 按优先级与缺口排入未来 N 天</span></h2>
+            </div>
+            <div class="panel-body">
+              <div class="inline-form sched-cfg">
+                <label>起始日期 <input type="date" id="ss-start"></label>
+                <label>每日工时 <input type="number" id="ss-hours" min="1" max="24" step="0.5" style="width:72px"></label>
+                <label>确认天数 <input type="number" id="ss-days" min="1" max="14" step="1" style="width:66px"></label>
+                <label>单批上限(主单位) <input type="number" id="ss-batch-max" min="0" step="1" style="width:96px" placeholder="不拆分"></label>
+                <label class="inline-check"><input type="checkbox" id="ss-inc-change"> 计入换线清场</label>
+                <label class="inline-check"><input type="checkbox" id="ss-inc-pick"> 计入领料</label>
+                <label>确认人 <input type="text" id="ss-confirmer" maxlength="20" style="width:90px" placeholder="姓名"></label>
+                <div class="inline-form-actions">
+                  <button class="btn btn-primary btn-sm" id="ss-generate">生成/刷新排产建议</button>
+                </div>
+              </div>
+              <div class="sched-tip">需求口径与「半成品需求参考」一致：取覆盖日期内已确认月计划的待产数量 × 单耗，扣除半成品最新库存与已确认在途；无对应关系或单耗的成品不计入。产能按「产能档案 → 半成品产能档案」中该形态已维护工段的实测值（缺实测用借鉴值）。确认后生成半成品生产订单，完工时自动写入半成品每日实际产出。</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>半成品排产需求清单<span class="hint">按 产品系列 / 子分类 / 产品形态 匹配半成品工段 · 点「详情」查看成品来源 · 缺口 = 需求 − 库存 − 在途</span></h2>
+              <div class="filter-bar">
+                <input type="search" id="ss-search" placeholder="筛选：编码/名称/系列">
+                <select id="ss-line-filter"><option value="">全部产线</option></select>
+                <span class="seg" id="ss-status-filter">
+                  <button class="active" data-st="">全部</button>
+                  <button data-st="pending">未排完</button>
+                  <button data-st="done">已排完</button>
+                  <button data-st="unmapped">产能未配置</button>
+                </span>
+              </div>
+            </div>
+            <div class="panel-body no-pad">
+              <div class="table-wrap flow-scroll">
+                <table class="grid" id="ss-demand-table">
+                  <thead><tr>
+                    <th>优先级</th><th>半成品编码</th><th>物料名称</th><th>工艺形态</th>
+                    <th class="num">需求</th><th class="num">库存</th><th class="num">在途</th><th class="num">缺口</th>
+                    <th>分配产线</th><th>工段</th><th>设备组</th><th class="num">每小时产量</th><th class="num">预计工时(h)</th>
+                    <th class="num">已排</th><th class="num">待排</th><th>操作</th>
+                  </tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="panel-foot">单位取物料主数据「主单位」（缺省公斤）；每小时产量取该形态已维护工段的实测值，缺实测用借鉴值。未配置产能的半成品会在下方「半成品排产数据缺失」中列出。</div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>未来半成品排产安排<span class="hint">顶部日期按钮切换 · 上半部分是该日推荐排产清单（可手动补充 / 移除 / 改数量 / 全部确定生成订单） · 下半部分是该日按设备组分组的生产卡片</span></h2>
+              <div class="filter-bar" id="ss-day-tabs-top"></div>
+            </div>
+            <div class="panel-body no-pad">
+              <div class="table-wrap flow-scroll">
+                <table class="grid" id="ss-suggest-table">
+                  <thead><tr>
+                    <th class="num">序</th><th class="code">半成品编码</th><th>物料名称</th>
+                    <th>工段</th><th>设备组</th><th class="num">库存</th><th class="num">计划数量</th>
+                    <th class="num">工时(h)</th><th>优先级</th><th>状态</th><th>操作</th>
+                  </tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="panel-foot" id="ss-suggest-foot"></div>
+            <div class="sched-day-filter-bar ss-day-filter-bar">
+              <span class="sched-day-filter-label">设备组卡片筛选</span>
+              <button class="btn btn-sm ss-day-filter" data-f="confirmed">仅已确认</button>
+              <button class="btn btn-sm ss-day-filter" data-f="all">全部（已确认+建议）</button>
+              <button class="btn btn-sm ss-day-filter" data-f="allPending">全部待生产订单</button>
+            </div>
+            <div class="panel-body" id="ss-day-body" style="padding:12px 0"><div class="empty">暂无半成品排产建议，请先点「生成/刷新排产建议」</div></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>半成品生产订单<span class="hint">确定半成品排产后自动生成待生产订单 · 完工时补录批次号与班组 · 完工自动写入半成品每日实际产出</span></h2>
+              <div class="filter-bar">
+                <select id="ss-order-status">
+                  <option value="">全部状态</option>
+                  <option value="待生产">待生产</option>
+                  <option value="已完工">已完工</option>
+                </select>
+                <input type="search" id="ss-order-search" placeholder="筛选：订单号/编码/批次号">
+              </div>
+            </div>
+            <div class="panel-body no-pad">
+              <div class="table-wrap flow-scroll">
+                <table class="grid" id="ss-order-table">
+                  <thead><tr>
+                    <th>订单号</th><th>排产日期</th><th>产线</th><th>半成品编码</th><th>物料名称</th>
+                    <th class="num">计划</th><th class="num">完工</th><th>批次号</th><th>班组</th><th>生产日期</th><th>状态</th><th>操作</th>
+                  </tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" id="ss-missing-panel" hidden>
+            <div class="panel-head">
+              <h2>半成品排产数据缺失（<span id="ss-missing-count">0</span> 项）<span class="hint">以下半成品有缺口但无法排产，请到「产能档案 → 半成品产能档案」维护工段与每小时产量</span></h2>
+            </div>
+            <div class="panel-body no-pad">
+              <div class="table-wrap flow-scroll">
+                <table class="grid" id="ss-missing-table">
+                  <thead><tr><th>半成品编码</th><th>物料名称</th><th>工艺形态</th><th class="num">缺口</th><th>缺失原因</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div><!-- /#sched-tab-semi -->
       </section>
       <section class="view" id="view-capacity">
         <div class="filter-bar cap-tab-bar">
@@ -1148,7 +1283,7 @@
 <div class="toast-wrap" id="toast-wrap"></div>
 
 <script src="assets/lib/xlsx.full.min.js?v=20261014a"></script>
-<script src="assets/js/db.js?v=20261130a"></script>
+<script src="assets/js/db.js?v=20261130b"></script>
 <script src="assets/js/import.js?v=20261014a"></script>
 <script src="assets/js/backup.js?v=20261014a"></script>
 <script src="assets/js/capacity.js?v=20261130a"></script>
@@ -1156,7 +1291,8 @@
 <script src="assets/js/plan.js?v=20261118a"></script>
 <script src="assets/js/semidemand.js?v=20261020b"></script>
 <script src="assets/js/schedule.js?v=20261128a"></script>
-<script src="assets/js/app.js?v=20261119b"></script>
+<script src="assets/js/schedule-semi.js?v=20261130a"></script>
+<script src="assets/js/app.js?v=20261130a"></script>
 <script>
 /* 版本自检：页面与脚本版本不一致时给出明确提示（常见于 JS 未上传或浏览器缓存旧脚本） */
 window.addEventListener('load', function () {
