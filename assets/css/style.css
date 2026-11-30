@@ -620,6 +620,11 @@ table.grid.edit td input:focus, table.grid.edit td select:focus { border-color: 
 .sched-manual-card .sched-line-card-head { background: #fff3e0; }
 .sched-line-card .empty { padding: 14px 0; }
 .sched-load-matrix { margin-top: 4px; }
+
+/* 产能档案：成品 / 半成品 tab 切换 */
+.cap-tab-bar { padding: 6px 0 10px; }
+.cap-tab { cursor: pointer; }
+#cap-tab-semi .panel:first-child { margin-top: 0; }
 .sched-load-matrix th, .sched-load-matrix td { padding: 5px 6px; font-size: 11.5px; text-align: center; }
 .sched-load-matrix th:first-child, .sched-load-matrix td:first-child { text-align: left; white-space: nowrap; }
 .sched-load-matrix td.over { background: #fee2e2; color: #b91c1c; font-weight: 700; }
