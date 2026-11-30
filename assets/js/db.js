@@ -50,7 +50,7 @@
   'use strict';
 
   var DB_NAME = 'inventory_dashboard';
-  var DB_VERSION = 7;
+  var DB_VERSION = 8;
 
   var STORES = {
     material:      { name: 'mdl_material',      keyPath: '物料编码' },
@@ -69,6 +69,8 @@
     worksection_semi: { name: 'dim_worksection_semi', keyPath: '工段编号' },
     capacity_semi: { name: 'dim_capacity_semi',  keyPath: 'id', auto: true },
     output_semi:   { name: 'fact_output_daily_semi', keyPath: 'id', auto: true },
+    schedule_semi: { name: 'fact_schedule_task_semi', keyPath: ['排产日期', '半成品编码'] },
+    prodorder_semi: { name: 'fact_prod_order_semi', keyPath: 'id', auto: true },
     oplog:         { name: 'op_log',            keyPath: 'id', auto: true }
   };
 
@@ -144,6 +146,17 @@
             if (!semiOutStore.indexNames.contains('idx_date')) semiOutStore.createIndex('idx_date', '日期');
             if (!semiOutStore.indexNames.contains('idx_section_date')) semiOutStore.createIndex('idx_section_date', ['工段编号', '日期']);
           } catch (err5) { /* 索引已存在或表刚创建时忽略 */ }
+        }
+
+        /* v7 → v8：半成品排产任务 / 半成品生产订单索引 */
+        if (oldV < 8) {
+          try {
+            var semiSchedStore = tx.objectStore(STORES.schedule_semi.name);
+            if (!semiSchedStore.indexNames.contains('idx_date')) semiSchedStore.createIndex('idx_date', '排产日期');
+            var semiPoStore = tx.objectStore(STORES.prodorder_semi.name);
+            if (!semiPoStore.indexNames.contains('idx_code')) semiPoStore.createIndex('idx_code', '半成品编码');
+            if (!semiPoStore.indexNames.contains('idx_status')) semiPoStore.createIndex('idx_status', '状态');
+          } catch (err6) { /* 索引已存在或表刚创建时忽略 */ }
         }
       };
       req.onsuccess = function () { resolve(req.result); };
