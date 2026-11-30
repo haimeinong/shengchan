@@ -32,13 +32,25 @@
  *                      字段：订单号/批次号/物料编码/物料名称/产品形态/包装形式/生产线/
  *                            生产日期/计划数量/完工数量/班组/类型(生产|期初)/状态(待生产|已完工)/
  *                            排产日期/瓶颈工段/单件工时/备注/创建时间/完工时间/修改记录
+ *   dim_worksection_semi  半成品工段档案     key: 工段编号          v7 新增
+ *                      字段：工段编号(SL01-01，S+产线码-序号，与成品 L01-01 区分)/工段名称/
+ *                            生产线(L01..L05)/工段序号/线体名称/工序类型/工艺路线/备注/更新时间
+ *   dim_capacity_semi   半成品产能矩阵     key: id (auto)          v7 新增
+ *                      唯一索引: idx_semi_form_section=[产品系列,子分类,产品形态,工段编号]
+ *                      字段：产品系列(通用基料|专用前处理料|通用复配料|专用复配料)/
+ *                            子分类(按加工工序)/产品形态/工段编号/借鉴值(默认kg/h)/实测值(kg/h)/
+ *                            领料时间(分钟)/调试换线清场时间(分钟)/设备类型(设备组)/启用日期/备注/更新时间
+ *   fact_output_daily_semi 半成品每日产出  key: id (auto)          v7 新增
+ *                      索引: idx_date/idx_section_date
+ *                      字段：日期/工段编号/产品系列/子分类/产品形态/物料编码/
+ *                            产出数量(主单位)/生产时间(小时)/换产清洗次数/备注
  *   op_log              操作审计日志      key: id (auto)
  * ============================================================ */
 (function (global) {
   'use strict';
 
   var DB_NAME = 'inventory_dashboard';
-  var DB_VERSION = 6;
+  var DB_VERSION = 7;
 
   var STORES = {
     material:      { name: 'mdl_material',      keyPath: '物料编码' },
@@ -54,6 +66,9 @@
     schedule:      { name: 'fact_schedule_task', keyPath: ['排产日期', '物料编码'] },
     prodorder:     { name: 'fact_prod_order',   keyPath: 'id', auto: true },
     form_option:   { name: 'dim_form_option',   keyPath: ['库存属性', '值'] },
+    worksection_semi: { name: 'dim_worksection_semi', keyPath: '工段编号' },
+    capacity_semi: { name: 'dim_capacity_semi',  keyPath: 'id', auto: true },
+    output_semi:   { name: 'fact_output_daily_semi', keyPath: 'id', auto: true },
     oplog:         { name: 'op_log',            keyPath: 'id', auto: true }
   };
 
@@ -115,6 +130,20 @@
             if (!poStore.indexNames.contains('idx_code')) poStore.createIndex('idx_code', '物料编码');
             if (!poStore.indexNames.contains('idx_status')) poStore.createIndex('idx_status', '状态');
           } catch (err4) { /* 索引已存在或表刚创建时忽略 */ }
+        }
+
+        /* v6 → v7：半成品产能档案三张表索引 */
+        if (oldV < 7) {
+          try {
+            var semiCapStore = tx.objectStore(STORES.capacity_semi.name);
+            if (!semiCapStore.indexNames.contains('idx_semi_form_section')) {
+              semiCapStore.createIndex('idx_semi_form_section', ['产品系列', '子分类', '产品形态', '工段编号']);
+            }
+            if (!semiCapStore.indexNames.contains('idx_semi_section')) semiCapStore.createIndex('idx_semi_section', '工段编号');
+            var semiOutStore = tx.objectStore(STORES.output_semi.name);
+            if (!semiOutStore.indexNames.contains('idx_date')) semiOutStore.createIndex('idx_date', '日期');
+            if (!semiOutStore.indexNames.contains('idx_section_date')) semiOutStore.createIndex('idx_section_date', ['工段编号', '日期']);
+          } catch (err5) { /* 索引已存在或表刚创建时忽略 */ }
         }
       };
       req.onsuccess = function () { resolve(req.result); };

@@ -66,10 +66,22 @@
   function lineByFormBase(form) { return FORM_LINE_MAP[String(form || '').trim()] || ''; }
 
   /* ---------------- 内部状态 ---------------- */
-  var state = { worksections: [], capacities: [], outputs: [], materials: [], forms: [], formBase: {}, filterText: '', currentLine: '' };
+  var state = {
+    worksections: [], capacities: [], outputs: [], materials: [], forms: [], formBase: {},
+    filterText: '', currentLine: '',
+    /* 半成品（v7）：独立三张表，与成品互不影响 */
+    semiWs: [], semiCaps: [], semiOuts: [], semiMaterials: [], semiForms: [], semiFormMap: {},
+    semiFilterText: '', semiLine: '', semiSeries: '', curTab: 'final'
+  };
+
+  /* 半成品产品系列（大类）：按「加工深度 × 通用性」划分，固定四类 */
+  var SEMI_SERIES = ['通用基料', '专用前处理料', '通用复配料', '专用复配料'];
 
   function loadAll() {
-    return Promise.all([DB.all('worksection'), DB.all('capacity'), DB.all('output'), DB.all('material')])
+    return Promise.all([
+      DB.all('worksection'), DB.all('capacity'), DB.all('output'), DB.all('material'),
+      DB.all('worksection_semi'), DB.all('capacity_semi'), DB.all('output_semi')
+    ])
       .then(function (r) {
         state.worksections = r[0] || [];
         state.capacities = r[1] || [];
@@ -89,6 +101,34 @@
         });
         state.formBase = formSet;
         state.forms = Object.keys(formSet).sort(function (a, b) { return a.localeCompare(b, 'zh-CN'); });
+
+        /* 半成品：三张独立表 */
+        state.semiWs = r[4] || [];
+        state.semiCaps = r[5] || [];
+        state.semiOuts = (r[6] || []).slice().sort(function (a, b) {
+          if (a.日期 !== b.日期) return a.日期 < b.日期 ? 1 : -1;
+          return (b.id || 0) - (a.id || 0);
+        });
+        state.semiMaterials = state.materials.filter(function (m) { return m.库存属性 === '半成品'; });
+        /* 半成品矩阵行 = 产品系列 / 子分类(包装形态) / 产品形态 三段组合 */
+        var semiSet = {};
+        state.semiMaterials.forEach(function (m) {
+          var s = String(m.产品系列 || '').trim();
+          var sub = String(m['子分类(包装形态)'] || '').trim();
+          var f = String(m.产品形态 || '').trim();
+          if (!s || !sub || !f) return;
+          var key = s + ' / ' + sub + ' / ' + f;
+          if (!semiSet[key]) {
+            semiSet[key] = { series: s, sub: sub, form: f, unit: String(m.主单位 || '').trim() || 'kg' };
+          }
+        });
+        state.semiFormMap = semiSet;
+        state.semiForms = Object.keys(semiSet).sort(function (a, b) {
+          var ia = SEMI_SERIES.indexOf(semiSet[a].series), ib = SEMI_SERIES.indexOf(semiSet[b].series);
+          if (ia !== ib) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+          if (semiSet[a].sub !== semiSet[b].sub) return semiSet[a].sub.localeCompare(semiSet[b].sub, 'zh-CN');
+          return semiSet[a].form.localeCompare(semiSet[b].form, 'zh-CN');
+        });
       });
   }
 
@@ -506,9 +546,472 @@
   }
 
   /* ============================================================
+   * 4. 半成品产能档案（v7）
+   *    与成品完全独立：dim_worksection_semi / dim_capacity_semi / fact_output_daily_semi
+   *    单位口径：产能按 kg/h（公斤取物料主数据「主单位」）
+   * ============================================================ */
+  function makeSemiSectionCode(lineCode, seq) {
+    if (!lineCode || seq === '' || seq == null) return '';
+    return 'S' + lineCode + '-' + String(seq).padStart(2, '0');   /* SL01-01 */
+  }
+
+  function findSemiCap(series, sub, form, secNo) {
+    return state.semiCaps.find(function (c) {
+      return c.产品系列 === series && c.子分类 === sub && c.产品形态 === form && c.工段编号 === secNo;
+    });
+  }
+
+  function semiUnitOf(series, sub, form) {
+    var info = state.semiFormMap[series + ' / ' + sub + ' / ' + form];
+    return (info && info.unit) || 'kg';
+  }
+
+  /* 系统参考值：近 30 天半成品人工产出的加权平均（kg/h）
+   * 与成品口径一致，但不再排除 kg 单位（kg 是半成品主单位） */
+  function semiRefRateOf(series, sub, form, secNo) {
+    var from = daysAgoStr(REF_DAYS);
+    var rows = state.semiOuts.filter(function (o) {
+      if (!o.日期 || o.日期 < from) return false;
+      if (o.工段编号 !== secNo) return false;
+      if (!(+o.生产时间 > 0)) return false;
+      if (+(o.换产清洗次数 || 0) > 0) return false;
+      if (/^生产订单完工自动写入/.test(String(o.备注 || ''))) return false;
+      return o.产品系列 === series && o.子分类 === sub && o.产品形态 === form;
+    });
+    var qty = 0, hrs = 0;
+    rows.forEach(function (o) { qty += (+o.产出数量 || 0); hrs += (+o.生产时间 || 0); });
+    if (rows.length < 2 || hrs < 2) return null;
+    return {
+      rate: Math.round((qty / hrs) * 10) / 10,
+      qty: qty, hours: Math.round(hrs * 10) / 10,
+      count: rows.length, days: REF_DAYS
+    };
+  }
+
+  /* ---------- 4.1 半成品工段档案 ---------- */
+  function renderSemiWsTable() {
+    var tb = $('#caps-ws-table tbody'); if (!tb) return;
+    if (!state.semiWs.length) {
+      tb.innerHTML = '<tr><td colspan="9" class="empty">暂无半成品工段，点右上角"+ 新增半成品工段"开始</td></tr>';
+      return;
+    }
+    var sorted = state.semiWs.slice().sort(function (a, b) {
+      return (a.工段编号 || '').localeCompare(b.工段编号 || '');
+    });
+    tb.innerHTML = sorted.map(function (w) {
+      return '<tr data-code="' + esc(w.工段编号) + '">'
+        + '<td class="code">' + esc(w.工段编号 || '') + '</td>'
+        + '<td>' + esc(w.工段名称 || '') + '</td>'
+        + '<td>' + esc(lineNameByCode(w.生产线) || esc(w.线体名称 || '') || '') + '</td>'
+        + '<td class="num">' + esc(w.工段序号 != null ? w.工段序号 : '') + '</td>'
+        + '<td>' + esc(w.工序类型 || '') + '</td>'
+        + '<td class="route-cell">' + esc(w.工艺路线 || '') + '</td>'
+        + '<td>' + esc(w.备注 || '') + '</td>'
+        + '<td class="muted">' + esc(w.更新时间 || '') + '</td>'
+        + '<td class="op-col">'
+        + '<button class="btn btn-sm caps-ws-edit">编辑</button> '
+        + '<button class="btn btn-sm btn-danger caps-ws-del">删除</button>'
+        + '</td></tr>';
+    }).join('');
+  }
+
+  function openSemiWsEditor(existing) {
+    var w = existing || {};
+    var isEdit = !!(existing && existing.工段编号);
+    var lineOpts = PRODUCTION_LINES.map(function (l) {
+      return '<option value="' + l.code + '">' + l.seq + ' ' + esc(l.name) + ' (' + l.code + ')</option>';
+    }).join('');
+    /* 工序类型历史值提示（不强约束） */
+    var procs = {};
+    state.semiWs.forEach(function (x) { if (x.工序类型) procs[x.工序类型] = 1; });
+    var procList = Object.keys(procs).map(function (p) { return '<option value="' + esc(p) + '"></option>'; }).join('');
+    var html = '<div class="inline-form">'
+      + '<label>生产线* <select id="caps-ws-line">' + (isEdit ? '' : '<option value="">—请选择—</option>') + lineOpts + '</select></label>'
+      + '<label>工段序号* <input type="number" min="1" step="1" id="caps-ws-seq" placeholder="如 1、2、3" style="width:90px"></label>'
+      + '<label>工段编号 <input type="text" id="caps-ws-no" readonly placeholder="自动生成 SL01-01" style="background:#f1f5f9"></label>'
+      + '<label>工段名称* <input type="text" id="caps-ws-name" maxlength="40" placeholder="如 粉碎工段 / 炒制工段"></label>'
+      + '<label>工序类型 <input type="text" id="caps-ws-proc" maxlength="20" list="caps-proc-list" placeholder="如 粉碎 / 炒制 / 混合"></label>'
+      + '<datalist id="caps-proc-list">' + procList + '</datalist>'
+      + '<label>工艺路线 <input type="text" id="caps-ws-route" maxlength="120" placeholder="如 原料→粉碎→半成品入库"></label>'
+      + '<label>备注 <input type="text" id="caps-ws-remark" maxlength="80"></label>'
+      + '<div class="inline-form-actions">'
+      + '<button class="btn btn-primary btn-sm" id="caps-ws-save">保存</button> '
+      + '<button class="btn btn-sm" id="caps-ws-cancel">取消</button>'
+      + '</div></div>';
+    var box = $('#caps-ws-editor');
+    box.innerHTML = html;
+    box.hidden = false;
+    if (isEdit) {
+      $('#caps-ws-line').value = w.生产线 || '';
+      $('#caps-ws-seq').value = w.工段序号 != null ? w.工段序号 : '';
+      $('#caps-ws-no').value = w.工段编号 || '';
+      $('#caps-ws-name').value = w.工段名称 || '';
+      $('#caps-ws-proc').value = w.工序类型 || '';
+      $('#caps-ws-route').value = w.工艺路线 || '';
+      $('#caps-ws-remark').value = w.备注 || '';
+      $('#caps-ws-line').disabled = true;
+      $('#caps-ws-seq').disabled = true;
+    }
+    var noInput = $('#caps-ws-no');
+    var seqInput = $('#caps-ws-seq');
+    var lineSel = $('#caps-ws-line');
+    function syncNo() { noInput.value = makeSemiSectionCode(lineSel.value, seqInput.value); }
+    lineSel.addEventListener('change', syncNo);
+    seqInput.addEventListener('input', syncNo);
+    $('#caps-ws-save').onclick = function () { saveSemiWs(w); };
+    $('#caps-ws-cancel').onclick = function () { box.hidden = true; box.innerHTML = ''; };
+  }
+
+  function saveSemiWs(existing) {
+    var isEdit = !!(existing && existing.工段编号);
+    var lineCode = $('#caps-ws-line').value;
+    var seqRaw = $('#caps-ws-seq').value.trim();
+    var seq = seqRaw === '' ? null : parseInt(seqRaw, 10);
+    var no = isEdit ? existing.工段编号 : makeSemiSectionCode(lineCode, seq);
+    var name = $('#caps-ws-name').value.trim();
+    if (!isEdit) {
+      if (!lineCode) { toast('请选择生产线', 'err'); return; }
+      if (seq == null || isNaN(seq) || seq < 1) { toast('工段序号需为不小于 1 的整数', 'err'); return; }
+      if (!no) { toast('工段编号生成失败，请检查生产线和序号', 'err'); return; }
+    }
+    if (!name) { toast('工段名称必填', 'err'); return; }
+    var row = {
+      工段编号: no,
+      工段名称: name,
+      生产线: lineCode,
+      工段序号: seq,
+      线体名称: lineNameByCode(lineCode),
+      工序类型: $('#caps-ws-proc').value.trim(),
+      工艺路线: $('#caps-ws-route').value.trim(),
+      备注: $('#caps-ws-remark').value.trim(),
+      更新时间: nowStr()
+    };
+    if (!isEdit) {
+      if (state.semiWs.some(function (x) { return x.工段编号 === no; })) {
+        toast('半成品工段编号已存在：' + no + '（同生产线同序号不可重复）', 'err'); return;
+      }
+    }
+    DB.put('worksection_semi', row).then(function () {
+      return DB.log({ 操作类型: isEdit ? '半成品工段修改' : '半成品工段新增', 详情: { 工段编号: no, 工段名称: name } });
+    }).then(function () {
+      toast('半成品工段已保存：' + no, 'ok');
+      $('#caps-ws-editor').hidden = true; $('#caps-ws-editor').innerHTML = '';
+      return loadAll().then(renderAll);
+    }).catch(function (e) { toast('保存失败：' + (e.message || e), 'err'); });
+  }
+
+  function delSemiWs(code) {
+    if (!confirm('确认删除半成品工段 "' + code + '"？\n关联的半成品产能矩阵单元格也将一并清除。')) return;
+    DB.del('worksection_semi', code).then(function () {
+      return DB.deleteWhere('capacity_semi', function (c) { return c.工段编号 === code; });
+    }).then(function () {
+      return DB.log({ 操作类型: '半成品工段删除', 详情: { 工段编号: code } });
+    }).then(function () {
+      toast('半成品工段已删除：' + code, 'ok');
+      return loadAll().then(renderAll);
+    }).catch(function (e) { toast('删除失败：' + (e.message || e), 'err'); });
+  }
+
+  /* ---------- 4.2 半成品产能矩阵 ---------- */
+  function renderSemiMatrix() {
+    var tbl = $('#caps-matrix-table'); if (!tbl) return;
+    var thead = tbl.querySelector('thead tr'); var tb = tbl.querySelector('tbody');
+    var secs = state.semiWs.filter(function (w) {
+      return !state.semiLine || w.生产线 === state.semiLine;
+    }).sort(function (a, b) {
+      var la = a.生产线 || '', lb = b.生产线 || '';
+      if (la !== lb) return la.localeCompare(lb);
+      return (a.工段序号 || 0) - (b.工段序号 || 0);
+    });
+    var forms = state.semiForms.filter(function (k) {
+      var info = state.semiFormMap[k];
+      if (state.semiSeries && info.series !== state.semiSeries) return false;
+      if (state.semiFilterText && k.toLowerCase().indexOf(state.semiFilterText) < 0) return false;
+      return true;
+    });
+
+    var headHtml = '<th class="sticky-col">工艺形态<div class="th-sub">产品系列 / 子分类 / 产品形态</div></th>';
+    if (secs.length) {
+      secs.forEach(function (s) {
+        headHtml += '<th>' + esc(s.工段编号 || '') + '<div class="th-sub">' + esc(s.工段名称 || '') + '</div></th>';
+      });
+    } else {
+      headHtml += '<th>（请先维护半成品工段）</th>';
+    }
+    thead.innerHTML = headHtml;
+
+    if (!forms.length) {
+      tb.innerHTML = '<tr><td colspan="' + (secs.length + 1) + '" class="empty">'
+        + (state.semiMaterials.length
+          ? (state.semiSeries || state.semiFilterText
+            ? '当前筛选下无匹配的半成品工艺形态'
+            : '半成品物料的 产品系列 / 子分类(包装形态) / 产品形态 未填全，无法生成矩阵行')
+          : (state.materials.length
+            ? '暂无「库存属性=半成品」的物料，请先在物料主数据中维护'
+            : '暂无物料主数据，请先在"物料主数据"或"数据导入"中维护'))
+        + '</td></tr>';
+      return;
+    }
+    if (!secs.length) {
+      tb.innerHTML = '<tr><td colspan="2" class="empty">'
+        + (state.semiLine ? '所选生产线下暂无半成品工段，请先在上方新增' : '请先在上方"半成品工段档案"维护工段')
+        + '</td></tr>';
+      return;
+    }
+
+    tb.innerHTML = forms.map(function (key) {
+      var info = state.semiFormMap[key];
+      var unit = info.unit || 'kg';
+      var rowHtml = '<tr><td class="sticky-col"><div class="form-name">' + esc(info.form)
+        + '</div><div class="th-sub">' + esc(info.series + ' · ' + info.sub) + '</div>'
+        + '<span class="tag tag-gray">' + esc(unit) + '</span></td>';
+      secs.forEach(function (s) {
+        var cap = findSemiCap(info.series, info.sub, info.form, s.工段编号);
+        var refV = cap && cap.借鉴值 != null && cap.借鉴值 !== '' ? esc(cap.借鉴值) : '—';
+        var actV = cap && cap.实测值 != null && cap.实测值 !== '' ? esc(cap.实测值) : '—';
+        var auto = semiRefRateOf(info.series, info.sub, info.form, s.工段编号);
+        var autoHtml = auto
+          ? '<div class="cap-ref-auto" title="近' + auto.days + '天 ' + auto.count + ' 条半成品人工产出记录，合计 '
+            + fmtNum(auto.qty) + ' ' + esc(unit) + ' / ' + auto.hours + ' 小时">参考 ' + auto.rate + esc(unit) + '/h</div>'
+          : '';
+        var meta = [];
+        if (cap && cap.领料时间 != null) meta.push('领料 ' + cap.领料时间 + 'm');
+        if (cap && cap.调试换线清场时间 != null) meta.push('换线清场 ' + cap.调试换线清场时间 + 'm');
+        if (cap && cap.设备类型) meta.push(esc(cap.设备类型));
+        var metaHtml = meta.length ? '<div class="cap-meta">' + meta.join(' · ') + '</div>' : '';
+        rowHtml += '<td class="matrix-cell' + (cap ? ' matrix-cell-editable' : ' matrix-cell-empty') + '" '
+          + 'data-series="' + esc(info.series) + '" data-sub="' + esc(info.sub) + '" data-form="' + esc(info.form) + '" '
+          + 'data-section="' + esc(s.工段编号) + '" title="双击编辑">'
+          + '<div class="cap-ref">借鉴 ' + refV + '</div>'
+          + '<div class="cap-act">实测 ' + actV + '</div>'
+          + autoHtml + metaHtml + '</td>';
+      });
+      return rowHtml + '</tr>';
+    }).join('');
+
+    $all('.matrix-cell', tb).forEach(function (cell) {
+      cell.addEventListener('dblclick', function () { openSemiCellEditor(cell); });
+    });
+  }
+
+  function openSemiCellEditor(cell) {
+    var series = cell.getAttribute('data-series');
+    var sub = cell.getAttribute('data-sub');
+    var form = cell.getAttribute('data-form');
+    var sec = cell.getAttribute('data-section');
+    var unit = semiUnitOf(series, sub, form);
+    var cap = findSemiCap(series, sub, form, sec) || {};
+    var curRef = cap.借鉴值 == null ? '' : cap.借鉴值;
+    var curAct = cap.实测值 == null ? '' : cap.实测值;
+    var curPick = cap.领料时间 == null ? '' : cap.领料时间;
+    var curChangeover = cap.调试换线清场时间 == null ? '' : cap.调试换线清场时间;
+    var curDevice = cap.设备类型 || '';
+    var curRemark = cap.备注 || '';
+    var auto = semiRefRateOf(series, sub, form, sec);
+    cell.innerHTML = '<div class="cell-edit-form">'
+      + '<label>借鉴值（每小时产量，单位 ' + esc(unit) + '/h） <input type="text" class="cell-ref" value="' + esc(curRef) + '" maxlength="30" placeholder="如 200' + esc(unit) + '/h"></label>'
+      + '<label>实测值（每小时产量，单位 ' + esc(unit) + '/h） <input type="text" class="cell-act" value="' + esc(curAct) + '" maxlength="30" placeholder="如 180' + esc(unit) + '/h"></label>'
+      + (auto ? '<div class="cell-auto-ref">系统参考：<b>' + auto.rate + ' ' + esc(unit) + '/h</b>（近 ' + auto.days + ' 天 ' + auto.count + ' 条半成品产出，合计 '
+        + fmtNum(auto.qty) + ' ' + esc(unit) + ' / ' + auto.hours + ' 小时）'
+        + ' <button class="btn btn-sm cell-use-auto" type="button">采用为借鉴值</button></div>' : '')
+      + '<label>领料时间(分钟) <input type="number" min="0" step="1" class="cell-pick" value="' + curPick + '"></label>'
+      + '<label>调试换线/清场时间(分钟) <input type="number" min="0" step="1" class="cell-changeover" value="' + curChangeover + '"></label>'
+      + '<label>设备组 <input type="text" class="cell-device" value="' + esc(curDevice) + '" maxlength="40" placeholder="如 粉碎设备组 / 炒制设备组"></label>'
+      + '<label>备注 <input type="text" class="cell-remark" value="' + esc(curRemark) + '" maxlength="40"></label>'
+      + '<div class="cell-edit-actions">'
+      + '<button class="btn btn-primary btn-sm cell-save">保存</button> '
+      + '<button class="btn btn-sm cell-cancel">取消</button>'
+      + (cap.id != null ? '<button class="btn btn-sm btn-danger cell-clear">清空</button>' : '')
+      + '</div></div>';
+    $('.cell-save', cell).onclick = function () { saveSemiCell(series, sub, form, sec, cap, cell); };
+    $('.cell-cancel', cell).onclick = function () { renderSemiMatrix(); };
+    var useAuto = $('.cell-use-auto', cell);
+    if (useAuto) useAuto.onclick = function () {
+      $('.cell-ref', cell).value = auto.rate + unit + '/h';
+      this.textContent = '已填入，记得保存';
+      this.disabled = true;
+    };
+    var clr = $('.cell-clear', cell);
+    if (clr) clr.onclick = function () {
+      if (!confirm('清空此单元格的半成品产能数据？')) return;
+      DB.del('capacity_semi', cap.id).then(function () {
+        return DB.log({ 操作类型: '半成品产能矩阵清空', 详情: { 产品系列: series, 子分类: sub, 产品形态: form, 工段编号: sec } });
+      }).then(function () { toast('已清空', 'ok'); return loadAll().then(renderAll); });
+    };
+  }
+
+  function saveSemiCell(series, sub, form, sec, cap, cell) {
+    var refV = $('.cell-ref', cell).value.trim();
+    var actV = $('.cell-act', cell).value.trim();
+    var pickV = $('.cell-pick', cell).value.trim();
+    var changeoverV = $('.cell-changeover', cell).value.trim();
+    var deviceV = $('.cell-device', cell).value.trim();
+    var remV = $('.cell-remark', cell).value.trim();
+    if (refV === '' && actV === '' && pickV === '' && changeoverV === '' && deviceV === '' && remV === '') {
+      if (cap.id != null) {
+        DB.del('capacity_semi', cap.id).then(function () { return loadAll().then(renderAll); });
+      } else { renderSemiMatrix(); }
+      return;
+    }
+    if (pickV !== '' && (isNaN(+pickV) || +pickV < 0)) { toast('领料时间需为不小于 0 的数字', 'err'); return; }
+    if (changeoverV !== '' && (isNaN(+changeoverV) || +changeoverV < 0)) { toast('调试换线/清场时间需为不小于 0 的数字', 'err'); return; }
+    var row = {
+      产品系列: series, 子分类: sub, 产品形态: form, 工段编号: sec,
+      借鉴值: refV,
+      实测值: actV,
+      领料时间: pickV === '' ? null : +pickV,
+      调试换线清场时间: changeoverV === '' ? null : +changeoverV,
+      设备类型: deviceV,
+      启用日期: cap.启用日期 || todayStr(),
+      备注: remV, 更新时间: nowStr()
+    };
+    if (cap.id != null) row.id = cap.id;
+    DB.put('capacity_semi', row).then(function () {
+      return DB.log({ 操作类型: '半成品产能矩阵编辑', 详情: { 产品系列: series, 子分类: sub, 产品形态: form, 工段编号: sec, 借鉴: row.借鉴值, 实测: row.实测值 } });
+    }).then(function () {
+      toast('半成品产能已保存：' + form + ' / ' + sec, 'ok');
+      return loadAll().then(renderAll);
+    }).catch(function (e) { toast('保存失败：' + (e.message || e), 'err'); });
+  }
+
+  /* ---------- 4.3 半成品每日实际产出 ---------- */
+  function renderSemiOutTable() {
+    var tb = $('#caps-out-table tbody'); if (!tb) return;
+    if (!state.semiOuts.length) {
+      tb.innerHTML = '<tr><td colspan="9" class="empty">暂无半成品产出记录，点右上角"+ 录入半成品产出"开始</td></tr>';
+      return;
+    }
+    var list = state.semiOuts.slice(0, 200);
+    tb.innerHTML = list.map(function (o) {
+      var ws = state.semiWs.find(function (w) { return w.工段编号 === o.工段编号; });
+      var unit = semiUnitOf(o.产品系列, o.子分类, o.产品形态);
+      return '<tr data-id="' + (o.id != null ? o.id : '') + '">'
+        + '<td>' + esc(o.日期 || '') + '</td>'
+        + '<td>' + esc(o.工段编号 || '') + (ws ? ' / ' + esc(ws.工段名称 || '') : '') + '</td>'
+        + '<td>' + esc([o.产品系列, o.子分类, o.产品形态].filter(Boolean).join(' / ')) + '</td>'
+        + '<td>' + esc(o.物料编码 || '—') + '</td>'
+        + '<td class="num">' + fmtNum(o.产出数量) + ' <span class="muted">' + esc(unit) + '</span></td>'
+        + '<td class="num">' + fmtNum(o.生产时间) + '</td>'
+        + '<td class="num">' + fmtNum(o.换产清洗次数) + '</td>'
+        + '<td>' + esc(o.备注 || '') + '</td>'
+        + '<td class="op-col"><button class="btn btn-sm btn-danger caps-out-del">删除</button></td>'
+        + '</tr>';
+    }).join('');
+  }
+
+  function openSemiOutEditor() {
+    if (!state.semiWs.length) { toast('请先在"半成品工段档案"维护工段', 'warn'); return; }
+    if (!state.semiForms.length) { toast('半成品物料未填全 产品系列/子分类/产品形态，无法选择工艺形态', 'warn'); return; }
+    var html = '<div class="inline-form cap-out-form">'
+      + '<label>日期* <input type="date" id="caps-out-date" value="' + todayStr() + '"></label>'
+      + '<label>工段* <select id="caps-out-section">'
+      + state.semiWs.map(function (w) { return '<option value="' + esc(w.工段编号) + '">' + esc(w.工段编号) + ' / ' + esc(w.工段名称 || '') + '</option>'; }).join('')
+      + '</select></label>'
+      + '<label>产品系列* <select id="caps-out-series"></select></label>'
+      + '<label>子分类* <select id="caps-out-sub"></select></label>'
+      + '<label>产品形态* <select id="caps-out-form"></select></label>'
+      + '<label>物料编码 <input type="text" id="caps-out-code" maxlength="30" placeholder="可选 SKU"></label>'
+      + '<label>产出数量* <input type="number" min="0" step="0.01" id="caps-out-qty" value="0"></label>'
+      + '<label>生产时间(小时) <input type="number" min="0" step="0.5" id="caps-out-hours" value="8" placeholder="如 8、7.5"></label>'
+      + '<label>换产清洗 <input type="number" min="0" step="1" id="caps-out-clean" value="0"></label>'
+      + '<label>备注 <input type="text" id="caps-out-remark" maxlength="80"></label>'
+      + '<div class="inline-form-actions">'
+      + '<button class="btn btn-primary btn-sm" id="caps-out-save">保存</button> '
+      + '<button class="btn btn-sm" id="caps-out-cancel">取消</button>'
+      + '</div></div>';
+    var box = $('#caps-out-editor');
+    box.innerHTML = html; box.hidden = false;
+
+    var selSeries = $('#caps-out-series'), selSub = $('#caps-out-sub'), selForm = $('#caps-out-form');
+    function uniq(arr) { var s = {}; arr.forEach(function (x) { s[x] = 1; }); return Object.keys(s); }
+    function fillSeries() {
+      var all = state.semiForms.map(function (k) { return state.semiFormMap[k]; });
+      selSeries.innerHTML = uniq(all.map(function (x) { return x.series; })).map(function (v) {
+        return '<option value="' + esc(v) + '">' + esc(v) + '</option>';
+      }).join('');
+      fillSub();
+    }
+    function fillSub() {
+      var all = state.semiForms.map(function (k) { return state.semiFormMap[k]; })
+        .filter(function (x) { return x.series === selSeries.value; });
+      selSub.innerHTML = uniq(all.map(function (x) { return x.sub; })).map(function (v) {
+        return '<option value="' + esc(v) + '">' + esc(v) + '</option>';
+      }).join('');
+      fillForm();
+    }
+    function fillForm() {
+      var all = state.semiForms.map(function (k) { return state.semiFormMap[k]; })
+        .filter(function (x) { return x.series === selSeries.value && x.sub === selSub.value; });
+      selForm.innerHTML = uniq(all.map(function (x) { return x.form; })).map(function (v) {
+        return '<option value="' + esc(v) + '">' + esc(v) + '</option>';
+      }).join('');
+    }
+    fillSeries();
+    selSeries.addEventListener('change', fillSub);
+    selSub.addEventListener('change', fillForm);
+    $('#caps-out-save').onclick = saveSemiOut;
+    $('#caps-out-cancel').onclick = function () { box.hidden = true; box.innerHTML = ''; };
+  }
+
+  function saveSemiOut() {
+    var date = $('#caps-out-date').value.trim();
+    var sec = $('#caps-out-section').value;
+    var series = $('#caps-out-series').value;
+    var sub = $('#caps-out-sub').value;
+    var form = $('#caps-out-form').value;
+    var qty = $('#caps-out-qty').value.trim();
+    var hoursV = $('#caps-out-hours').value.trim();
+    var cleanV = $('#caps-out-clean').value.trim();
+    if (!date) { toast('日期必填', 'err'); return; }
+    if (!sec) { toast('工段必选', 'err'); return; }
+    if (!series || !sub || !form) { toast('产品系列 / 子分类 / 产品形态 必选', 'err'); return; }
+    if (qty === '' || isNaN(+qty) || +qty < 0) { toast('产出数量需为不小于 0 的数字', 'err'); return; }
+    if (hoursV !== '' && (isNaN(+hoursV) || +hoursV < 0)) { toast('生产时间需为不小于 0 的数字', 'err'); return; }
+    if (cleanV !== '' && (isNaN(+cleanV) || +cleanV < 0)) { toast('换产清洗次数需为不小于 0 的数字', 'err'); return; }
+    var row = {
+      日期: date, 工段编号: sec,
+      产品系列: series, 子分类: sub, 产品形态: form,
+      物料编码: $('#caps-out-code').value.trim() || '',
+      产出数量: +qty,
+      生产时间: hoursV === '' ? null : +hoursV,
+      换产清洗次数: cleanV === '' ? null : +cleanV,
+      备注: $('#caps-out-remark').value.trim()
+    };
+    DB.put('output_semi', row).then(function () {
+      return DB.log({ 操作类型: '半成品每日产出录入', 详情: row });
+    }).then(function () {
+      toast('半成品产出已保存', 'ok');
+      $('#caps-out-editor').hidden = true; $('#caps-out-editor').innerHTML = '';
+      return loadAll().then(renderAll);
+    }).catch(function (e) { toast('保存失败：' + (e.message || e), 'err'); });
+  }
+
+  function delSemiOut(id) {
+    if (!confirm('确认删除这条半成品产出记录？')) return;
+    DB.del('output_semi', id).then(function () {
+      return DB.log({ 操作类型: '半成品每日产出删除', 详情: { id: id } });
+    }).then(function () { toast('已删除', 'ok'); return loadAll().then(renderAll); })
+      .catch(function (e) { toast('删除失败：' + (e.message || e), 'err'); });
+  }
+
+  function switchCapTab(tab) {
+    state.curTab = tab;
+    var fin = document.getElementById('cap-tab-final');
+    var semi = document.getElementById('cap-tab-semi');
+    if (fin) fin.hidden = tab !== 'final';
+    if (semi) semi.hidden = tab !== 'semi';
+    $all('.cap-tab').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-cap-tab') === tab);
+    });
+  }
+
+  /* ============================================================
    * 总入口
    * ============================================================ */
-  function renderAll() { renderWsTable(); renderMatrix(); renderOutTable(); }
+  function renderAll() {
+    renderWsTable(); renderMatrix(); renderOutTable();
+    renderSemiWsTable(); renderSemiMatrix(); renderSemiOutTable();
+  }
 
   function render() {
     return loadAll().then(renderAll).catch(function (e) { toast('加载失败：' + (e.message || e), 'err'); });
@@ -519,6 +1022,9 @@
     if (!root) return;
     root.addEventListener('click', function (e) {
       var t = e.target;
+      /* 顶部 tab 切换：成品 / 半成品 */
+      var tabBtn = t.closest('.cap-tab');
+      if (tabBtn) { switchCapTab(tabBtn.getAttribute('data-cap-tab')); return; }
       if (t.closest('#cap-ws-add')) { openWsEditor(null); return; }
       if (t.closest('#cap-out-add')) { openOutEditor(); return; }
       var editBtn = t.closest('.cap-ws-edit');
@@ -532,6 +1038,21 @@
       if (delWsBtn) { delWs(delWsBtn.closest('tr').getAttribute('data-code')); return; }
       var delOutBtn = t.closest('.cap-out-del');
       if (delOutBtn) { delOut(+delOutBtn.closest('tr').getAttribute('data-id')); return; }
+
+      /* ---- 半成品 ---- */
+      if (t.closest('#caps-ws-add')) { openSemiWsEditor(null); return; }
+      if (t.closest('#caps-out-add')) { openSemiOutEditor(); return; }
+      var sEdit = t.closest('.caps-ws-edit');
+      if (sEdit) {
+        var scode = sEdit.closest('tr').getAttribute('data-code');
+        var sw = state.semiWs.find(function (x) { return x.工段编号 === scode; });
+        if (sw) openSemiWsEditor(sw);
+        return;
+      }
+      var sDel = t.closest('.caps-ws-del');
+      if (sDel) { delSemiWs(sDel.closest('tr').getAttribute('data-code')); return; }
+      var sOutDel = t.closest('.caps-out-del');
+      if (sOutDel) { delSemiOut(+sOutDel.closest('tr').getAttribute('data-id')); return; }
     });
     var search = $('#cap-form-search');
     if (search) {
@@ -549,6 +1070,35 @@
       lineSel.addEventListener('change', function () {
         state.currentLine = lineSel.value;
         renderMatrix();
+      });
+    }
+
+    /* ---- 半成品筛选 ---- */
+    var sLineSel = $('#caps-line-filter');
+    if (sLineSel) {
+      sLineSel.innerHTML = '<option value="">全部生产线</option>' + PRODUCTION_LINES.map(function (l) {
+        return '<option value="' + l.code + '">' + l.seq + ' ' + esc(l.name) + '</option>';
+      }).join('');
+      sLineSel.addEventListener('change', function () {
+        state.semiLine = sLineSel.value;
+        renderSemiMatrix();
+      });
+    }
+    var sSeriesSel = $('#caps-series-filter');
+    if (sSeriesSel) {
+      sSeriesSel.innerHTML = '<option value="">全部产品系列</option>' + SEMI_SERIES.map(function (v) {
+        return '<option value="' + esc(v) + '">' + esc(v) + '</option>';
+      }).join('');
+      sSeriesSel.addEventListener('change', function () {
+        state.semiSeries = sSeriesSel.value;
+        renderSemiMatrix();
+      });
+    }
+    var sSearch = $('#caps-form-search');
+    if (sSearch) {
+      sSearch.addEventListener('input', function () {
+        state.semiFilterText = (sSearch.value || '').toLowerCase();
+        renderSemiMatrix();
       });
     }
   }
