@@ -625,6 +625,14 @@ table.grid.edit td input:focus, table.grid.edit td select:focus { border-color: 
 .cap-tab-bar { padding: 6px 0 10px; }
 .cap-tab { cursor: pointer; }
 #cap-tab-semi .panel:first-child { margin-top: 0; }
+
+/* 排产分析：成品 / 半成品 tab 切换 */
+.sched-tab { cursor: pointer; }
+#sched-tab-semi .panel:first-child { margin-top: 0; }
+#sched-tab-semi .kpi-grid { grid-template-columns: repeat(4, 1fr); }
+.ss-day-filter-bar { padding: 0 18px 8px; }
+.ss-order-form { align-items: flex-start; }
+.ss-order-form .inline-form-actions { flex: 1 1 100%; }
 .sched-load-matrix th, .sched-load-matrix td { padding: 5px 6px; font-size: 11.5px; text-align: center; }
 .sched-load-matrix th:first-child, .sched-load-matrix td:first-child { text-align: left; white-space: nowrap; }
 .sched-load-matrix td.over { background: #fee2e2; color: #b91c1c; font-weight: 700; }
