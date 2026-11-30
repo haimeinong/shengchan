@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="库存看板">
-<link rel="stylesheet" href="assets/css/style.css?v=20261119e">
+<link rel="stylesheet" href="assets/css/style.css?v=20261130a">
 </head>
 <body>
 <div class="app">
@@ -881,6 +881,14 @@
         </div>
       </section>
       <section class="view" id="view-capacity">
+        <div class="filter-bar cap-tab-bar">
+          <span class="seg">
+            <button class="cap-tab active" data-cap-tab="final">成品产能档案</button>
+            <button class="cap-tab" data-cap-tab="semi">半成品产能档案</button>
+          </span>
+        </div>
+
+        <div id="cap-tab-final">
         <div class="panel">
           <div class="panel-head">
             <h2>工段线体档案<span class="hint">5 条生产线：①整粒香辛料分装线 ②粉碎与固态复合线 ③半固态（炒制/调配）线 ④液态调味料线 ⑤分装线 · 工段按工艺路线节点划分 · 工段编号=生产线码-序号(如 L01-01)</span></h2>
@@ -938,6 +946,68 @@
             </div>
           </div>
         </div>
+        </div><!-- /#cap-tab-final -->
+
+        <div id="cap-tab-semi" hidden>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>半成品工段档案<span class="hint">产线沿用 5 条生产线 · 工段编号规则 S+产线码-序号（如 SL01-01，与成品 L01-01 区分） · 工序类型可选填（如 粉碎 / 炒制 / 混合）</span></h2>
+              <button class="btn btn-primary btn-sm" id="caps-ws-add">+ 新增半成品工段</button>
+            </div>
+            <div class="panel-body">
+              <div class="inline-editor" id="caps-ws-editor" hidden></div>
+              <div class="table-wrap">
+                <table class="grid" id="caps-ws-table">
+                  <thead><tr>
+                    <th>工段编号</th><th>工段名称</th><th>生产线</th>
+                    <th>工段序号</th><th>工序类型</th><th>工艺路线</th><th>备注</th><th>更新时间</th><th class="op-col">操作</th>
+                  </tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>半成品产能矩阵（借鉴值 / 实测值，单位 kg/h）<span class="hint">行=产品系列 / 子分类 / 产品形态（来自半成品物料主数据） 列=半成品工段 · 双击单元格编辑 借鉴值/实测值/领料时间/调试换线清场时间/设备组/备注</span></h2>
+              <div class="filter-bar">
+                <select id="caps-line-filter"></select>
+                <select id="caps-series-filter"></select>
+                <input type="search" id="caps-form-search" placeholder="筛选：产品系列/子分类/产品形态">
+              </div>
+            </div>
+            <div class="panel-body no-pad">
+              <div class="table-wrap matrix-wrap">
+                <table class="grid matrix" id="caps-matrix-table">
+                  <thead><tr></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>半成品每日实际产出<span class="hint">单位取物料主数据「主单位」 · 现场补录产出 / 生产时间 / 换产清洗 · 用于计算矩阵中的系统参考 kg/h · 按日期降序最近 200 条</span></h2>
+              <button class="btn btn-primary btn-sm" id="caps-out-add">+ 录入半成品产出</button>
+            </div>
+            <div class="panel-body">
+              <div class="inline-editor" id="caps-out-editor" hidden></div>
+              <div class="table-wrap">
+                <table class="grid" id="caps-out-table">
+                  <thead><tr>
+                    <th>日期</th><th>工段</th><th>工艺形态（产品系列/子分类/产品形态）</th>
+                    <th>物料编码</th><th class="num">产出数量(主单位)</th>
+                    <th class="num">生产时间(小时)</th><th class="num">换产清洗次数</th>
+                    <th>备注</th><th class="op-col">操作</th>
+                  </tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div><!-- /#cap-tab-semi -->
       </section>
 
     </main>
@@ -1078,10 +1148,10 @@
 <div class="toast-wrap" id="toast-wrap"></div>
 
 <script src="assets/lib/xlsx.full.min.js?v=20261014a"></script>
-<script src="assets/js/db.js?v=20261119a"></script>
+<script src="assets/js/db.js?v=20261130a"></script>
 <script src="assets/js/import.js?v=20261014a"></script>
 <script src="assets/js/backup.js?v=20261014a"></script>
-<script src="assets/js/capacity.js?v=20261119b"></script>
+<script src="assets/js/capacity.js?v=20261130a"></script>
 <script src="assets/js/replenish.js?v=20261114a"></script>
 <script src="assets/js/plan.js?v=20261118a"></script>
 <script src="assets/js/semidemand.js?v=20261020b"></script>
