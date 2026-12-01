@@ -1270,13 +1270,18 @@
   function switchTab(tab) {
     var fin = document.getElementById('sched-tab-final');
     var semi = document.getElementById('sched-tab-semi');
+    var sim = document.getElementById('sched-tab-sim');
     if (fin) fin.hidden = tab !== 'final';
     if (semi) semi.hidden = tab !== 'semi';
+    if (sim) sim.hidden = tab !== 'sim';
     $all('#sched-tab-bar .sched-tab').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-sched-tab') === tab);
     });
     if (tab === 'semi') {
       loadAll().then(refresh).catch(function (e) { toast('半成品排产加载失败：' + (e.message || e), 'err'); });
+    }
+    if (tab === 'sim' && window.ScheduleSimView) {
+      ScheduleSimView.render().catch(function (e) { toast('时间推演加载失败：' + (e.message || e), 'err'); });
     }
   }
 
