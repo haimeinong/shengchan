@@ -633,6 +633,44 @@ table.grid.edit td input:focus, table.grid.edit td select:focus { border-color: 
 .ss-day-filter-bar { padding: 0 18px 8px; }
 .ss-order-form { align-items: flex-start; }
 .ss-order-form .inline-form-actions { flex: 1 1 100%; }
+
+/* 排产分析：时间推演甘特图 */
+.sim-kpi { margin-bottom: 6px; }
+.sim-gantt-scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+.sim-gantt-inner { min-width: max-content; }
+.sim-gantt-row { display: flex; min-width: max-content; }
+.sim-gantt-head { position: sticky; top: 0; z-index: 3; background: #f8fafc; }
+.sim-gantt-name {
+  position: sticky; left: 0; z-index: 2; width: 172px; min-width: 172px;
+  background: #fff; border-right: 1px solid var(--border); padding: 5px 8px;
+  font-size: 12.5px; display: flex; align-items: center; gap: 5px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sim-gantt-head .sim-gantt-name { background: #f8fafc; font-weight: 600; }
+.sim-gantt-line { color: var(--primary); font-weight: 700; }
+.sim-gantt-hours { margin-left: auto; color: var(--text-2); font-size: 11px; }
+.sim-gantt-day {
+  width: 40px; min-width: 40px; text-align: center; font-size: 10.5px;
+  color: #475569; padding: 3px 0; border-left: 1px solid #f1f5f9; line-height: 1.2;
+}
+.sim-gantt-day span { color: #94a3b8; font-size: 9.5px; }
+.sim-gantt-cell {
+  width: 40px; min-width: 40px; height: 30px; border-left: 1px solid #f1f5f9;
+  border-top: 1px solid #f1f5f9; display: flex; align-items: center; gap: 1px; padding: 2px;
+}
+.sim-gantt-day.wk, .sim-gantt-cell.wk { background: #fafafa; }
+.sim-gantt-day.today { background: #fef2f2; color: #b91c1c; font-weight: 700; }
+.sim-gantt-cell.today { box-shadow: inset 1px 0 0 #ef4444; }
+.sim-seg { display: block; height: 20px; border-radius: 3px; opacity: .92; min-width: 3px; }
+.sim-legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); }
+.sim-legend-item { display: inline-flex; align-items: center; gap: 3px; }
+.sim-legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+.sim-details { padding: 6px 18px; border-top: 1px solid var(--border); }
+.sim-details summary { cursor: pointer; font-size: 12.5px; color: var(--text-2); padding: 4px 0; }
+.sim-cat { padding: 6px 18px; }
+.sim-cat-title { font-weight: 600; font-size: 12.5px; margin: 6px 0; }
+.sim-risk { padding: 8px 18px 14px; }
+.sim-risk-ok { color: var(--green); font-size: 12.5px; padding: 6px 0; }
 .sched-load-matrix th, .sched-load-matrix td { padding: 5px 6px; font-size: 11.5px; text-align: center; }
 .sched-load-matrix th:first-child, .sched-load-matrix td:first-child { text-align: left; white-space: nowrap; }
 .sched-load-matrix td.over { background: #fee2e2; color: #b91c1c; font-weight: 700; }
