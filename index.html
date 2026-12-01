@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="库存看板">
-<link rel="stylesheet" href="assets/css/style.css?v=20261130b">
+<link rel="stylesheet" href="assets/css/style.css?v=20261130c">
 </head>
 <body>
 <div class="app">
@@ -703,6 +703,7 @@
           <span class="seg">
             <button class="sched-tab active" data-sched-tab="final">成品排产</button>
             <button class="sched-tab" data-sched-tab="semi">半成品排产</button>
+            <button class="sched-tab" data-sched-tab="sim">时间推演</button>
           </span>
         </div>
 
@@ -1014,6 +1015,79 @@
             </div>
           </div>
         </div><!-- /#sched-tab-semi -->
+
+        <div id="sched-tab-sim" hidden>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>时间推演参数<span class="hint">按设备组逐日向后推演，判断计划能否按期完成 · 纯推演，不写库</span></h2>
+              <span class="seg" id="sim-mode">
+                <button class="active" data-mode="plan">月计划剩余推演</button>
+                <button data-mode="order">待生产订单推演</button>
+              </span>
+            </div>
+            <div class="panel-body">
+              <div class="inline-form sched-cfg">
+                <label>起始日期 <input type="date" id="sim-start"></label>
+                <label>推演天数 <input type="number" id="sim-days" min="1" max="90" step="1" style="width:70px"></label>
+                <label>成品日工时 <input type="number" id="sim-hours-fin" min="1" max="24" step="0.5" style="width:74px"></label>
+                <label>半成品日工时 <input type="number" id="sim-hours-semi" min="1" max="24" step="0.5" style="width:80px"></label>
+                <label>手工组日工时 <input type="number" id="sim-hours-manual" min="1" max="24" step="0.5" style="width:84px"></label>
+                <label class="inline-check"><input type="checkbox" id="sim-inc-change"> 计入换线清场</label>
+                <label class="inline-check"><input type="checkbox" id="sim-inc-pick"> 计入领料</label>
+                <div class="inline-form-actions">
+                  <button class="btn btn-primary btn-sm" id="sim-run">重新推演</button>
+                </div>
+              </div>
+              <div class="sched-tip">口径一：已确认月计划的待产数量（成品），半成品按单耗反推并扣库存与在途；口径二：已确认但未完工的生产订单剩余数量。每个设备组按日工时逐日填充，超出当日产能自动顺延；甘特条按 SKU 堆叠、颜色代表品类，悬停查看明细，截止日超期的作业列入下方风险清单。</div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>成品 · 设备组时间推演<span class="hint">行 = 设备组，列 = 日期，条宽 = 当天占用工时占日产能比例</span></h2>
+              <div class="sim-legend" id="sim-fin-legend"></div>
+            </div>
+            <div class="panel-body">
+              <div class="kpi-grid sim-kpi" id="sim-fin-kpi"></div>
+              <div id="sim-fin-gantt"></div>
+            </div>
+            <div class="panel-body no-pad sim-extra">
+              <details class="sim-details"><summary>反算明细（按天 × 设备组 × SKU）</summary>
+                <div class="table-wrap flow-scroll">
+                  <table class="grid" id="sim-fin-detail">
+                    <thead><tr><th>日期</th><th>设备组</th><th>品类</th><th>编码</th><th>名称</th><th class="num">数量</th><th class="num">工时(h)</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </details>
+              <div id="sim-fin-cat" class="sim-cat"></div>
+              <details class="sim-details"><summary>风险与不可排产清单</summary><div id="sim-fin-risk" class="sim-risk"></div></details>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>半成品 · 设备组时间推演<span class="hint">行 = 设备组，列 = 日期，条宽 = 当天占用工时占日产能比例</span></h2>
+              <div class="sim-legend" id="sim-semi-legend"></div>
+            </div>
+            <div class="panel-body">
+              <div class="kpi-grid sim-kpi" id="sim-semi-kpi"></div>
+              <div id="sim-semi-gantt"></div>
+            </div>
+            <div class="panel-body no-pad sim-extra">
+              <details class="sim-details"><summary>反算明细（按天 × 设备组 × SKU）</summary>
+                <div class="table-wrap flow-scroll">
+                  <table class="grid" id="sim-semi-detail">
+                    <thead><tr><th>日期</th><th>设备组</th><th>品类</th><th>编码</th><th>名称</th><th class="num">数量</th><th class="num">工时(h)</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </details>
+              <div id="sim-semi-cat" class="sim-cat"></div>
+              <details class="sim-details"><summary>风险与不可排产清单</summary><div id="sim-semi-risk" class="sim-risk"></div></details>
+            </div>
+          </div>
+        </div><!-- /#sched-tab-sim -->
       </section>
       <section class="view" id="view-capacity">
         <div class="filter-bar cap-tab-bar">
@@ -1291,7 +1365,8 @@
 <script src="assets/js/plan.js?v=20261118a"></script>
 <script src="assets/js/semidemand.js?v=20261020b"></script>
 <script src="assets/js/schedule.js?v=20261128a"></script>
-<script src="assets/js/schedule-semi.js?v=20261130a"></script>
+<script src="assets/js/schedule-semi.js?v=20261130b"></script>
+<script src="assets/js/schedule-sim.js?v=20261130a"></script>
 <script src="assets/js/app.js?v=20261130a"></script>
 <script>
 /* 版本自检：页面与脚本版本不一致时给出明确提示（常见于 JS 未上传或浏览器缓存旧脚本） */
