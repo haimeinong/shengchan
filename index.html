@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="库存看板">
-<link rel="stylesheet" href="assets/css/style.css?v=20261130c">
+<link rel="stylesheet" href="assets/css/style.css?v=20261202a">
 </head>
 <body>
 <div class="app">
@@ -478,7 +478,7 @@
       <section class="view" id="view-material">
         <div class="panel">
           <div class="panel-head">
-            <h2>物料主数据<span class="hint">导入库存时会按编码自动建档 · 按 产品系列+子分类 分组（点击组行可折叠）· 行内仅 产品形态/包装形式/安全水位/目标库存天数 可直接编辑后点 ✓ 保存，其余字段点 ✎ 弹窗编辑</span></h2>
+            <h2>物料主数据<span class="hint">导入库存时会按编码自动建档 · 按 产品系列+子分类 分组（点击组行可折叠）· 行内 产品形态/包装形式/安全水位/目标库存天数/状态 可直接编辑后点 ✓ 保存，其余字段点 ✎ 弹窗编辑 · 停用仅屏蔽新增/推荐入口，历史库存与已确认计划仍保留</span></h2>
             <div class="filter-bar">
               <button class="btn btn-primary btn-sm" id="btn-mat-add">＋ 新增物料</button>
               <button class="btn btn-sm" id="btn-mat-form-opt">维护产品形态</button>
@@ -488,6 +488,11 @@
                 <button data-v="成品">成品</button>
                 <button data-v="半成品">半成品</button>
               </div>
+              <div class="seg" id="mat-status-filter">
+                <button data-v="" class="active">全部状态</button>
+                <button data-v="启用">仅启用</button>
+                <button data-v="停用">仅停用</button>
+              </div>
               <input type="search" id="mat-search" placeholder="搜索编码 / 名称 / 系列…">
             </div>
           </div>
@@ -496,7 +501,7 @@
               <table class="grid edit" id="mat-table">
                 <thead><tr>
                   <th class="col-code">物料编码</th><th class="col-name">物料名称</th><th>规格型号</th><th>箱规</th>
-                  <th>库存属性</th><th>产品形态</th><th>包装形式</th><th>主单位</th><th>安全水位</th><th>目标库存天数</th><th>操作</th>
+                  <th>库存属性</th><th>产品形态</th><th>包装形式</th><th>主单位</th><th>安全水位</th><th>目标库存天数</th><th class="col-status">状态</th><th>操作</th>
                 </tr></thead>
                 <tbody></tbody>
               </table>
@@ -1029,6 +1034,7 @@
               <div class="inline-form sched-cfg">
                 <label>起始日期 <input type="date" id="sim-start"></label>
                 <label>推演天数 <input type="number" id="sim-days" min="1" max="90" step="1" style="width:70px"></label>
+                <label>推演月份 <select id="sim-month"><option value="all">全部（覆盖日期内）</option></select></label>
                 <label>成品日工时 <input type="number" id="sim-hours-fin" min="1" max="24" step="0.5" style="width:74px"></label>
                 <label>半成品日工时 <input type="number" id="sim-hours-semi" min="1" max="24" step="0.5" style="width:80px"></label>
                 <label>手工组日工时 <input type="number" id="sim-hours-manual" min="1" max="24" step="0.5" style="width:84px"></label>
@@ -1038,7 +1044,7 @@
                   <button class="btn btn-primary btn-sm" id="sim-run">重新推演</button>
                 </div>
               </div>
-              <div class="sched-tip">口径一：已确认月计划的待产数量（成品），半成品按单耗反推并扣库存与在途；口径二：已确认但未完工的生产订单剩余数量。每个设备组按日工时逐日填充，超出当日产能自动顺延；甘特条按 SKU 堆叠、颜色代表品类，悬停查看明细，截止日超期的作业列入下方风险清单。</div>
+              <div class="sched-tip">口径一：已确认月计划的待产数量（成品），半成品按单耗反推并扣库存与在途；口径二：已确认但未完工的生产订单剩余数量。每个设备组按日工时逐日填充，超出当日产能自动顺延；甘特条按 SKU 堆叠、颜色代表品类，悬停查看明细，截止日超期的作业列入下方风险清单。「推演月份」仅在月计划口径下生效：选具体月份只纳入该月计划（便于提前备货下一月半成品、提前了解设备组占用），选「全部」则纳入覆盖日期内所有月份；时间轴始终由起始日期 + 推演天数控制。</div>
             </div>
           </div>
 
@@ -1361,17 +1367,17 @@
 <script src="assets/js/import.js?v=20261014a"></script>
 <script src="assets/js/backup.js?v=20261014a"></script>
 <script src="assets/js/capacity.js?v=20261130a"></script>
-<script src="assets/js/replenish.js?v=20261114a"></script>
-<script src="assets/js/plan.js?v=20261118a"></script>
+<script src="assets/js/replenish.js?v=20261202a"></script>
+<script src="assets/js/plan.js?v=20261202a"></script>
 <script src="assets/js/semidemand.js?v=20261020b"></script>
-<script src="assets/js/schedule.js?v=20261128a"></script>
+<script src="assets/js/schedule.js?v=20261202a"></script>
 <script src="assets/js/schedule-semi.js?v=20261130b"></script>
-<script src="assets/js/schedule-sim.js?v=20261130a"></script>
-<script src="assets/js/app.js?v=20261130a"></script>
+<script src="assets/js/schedule-sim.js?v=20261202a"></script>
+<script src="assets/js/app.js?v=20261202a"></script>
 <script>
 /* 版本自检：页面与脚本版本不一致时给出明确提示（常见于 JS 未上传或浏览器缓存旧脚本） */
 window.addEventListener('load', function () {
-  var EXPECT = '20261128a';
+  var EXPECT = '20261202a';
   var got = window.SCHED_BUILD || '';
   if (got === EXPECT) return;
   console.error('[版本不一致] 期望 schedule.js ' + EXPECT + '，实际 ' + (got || '未定义'));
