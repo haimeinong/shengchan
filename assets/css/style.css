@@ -474,12 +474,18 @@ table.grid.edit td input:focus, table.grid.edit td select:focus { border-color: 
 #mat-table .col-code, #mat-table td:nth-child(1) { min-width: 170px; white-space: nowrap; }
 #mat-table .col-name, #mat-table td:nth-child(2) { min-width: 220px; }
 #mat-table td:nth-child(1) input, #mat-table td:nth-child(2) input { min-width: 150px; }
-#mat-table { min-width: 1100px; }
+#mat-table { min-width: 1180px; }
 /* 物料主数据：只读展示列（详细编辑走 ✎ 弹窗） */
 #mat-table td.ro { color: var(--text); background: #fbfdff; }
 #mat-table td.ro.code { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
 #mat-table td.ro.name { white-space: normal; line-height: 1.45; }
 #mat-table .icon-btn.edit { color: var(--primary); }
+/* 物料状态：停用行整体灰显，便于与启用物料区分 */
+#mat-table tr.mat-off td { background: #f8fafc; color: #94a3b8; }
+#mat-table tr.mat-off td.ro { background: #f8fafc; }
+#mat-table tr.mat-off td.ro.code, #mat-table tr.mat-off td.ro.name { color: #94a3b8; }
+#mat-table tr.mat-off select { color: #b91c1c; background: #fef2f2; }
+#mat-table .col-status { width: 78px; }
 /* 物料编辑弹窗表单 */
 .mat-form { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
 .mat-form label { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--text-2); font-weight: 600; }
