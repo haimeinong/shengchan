@@ -127,9 +127,10 @@
       var stock = latest ? (+latest.数量 || 0) : 0;
       var totalOut = totalOutInWindow(code, anchorDate, N);
       var dailyAvg = totalOut / N;
-      /* 目标天数：主数据填 0 = 不参与备货；填正数 = 用主数据值；未填 = 用全局默认 */
+      /* 目标天数：主数据填 0 = 不参与备货；填正数 = 用主数据值；未填 = 用全局默认。
+       * 物料状态为「停用」时同样不参与备货（列表仍展示库存，便于核对账实） */
       var rawDays = String(m.目标库存天数 == null ? '' : m.目标库存天数).trim();
-      var excluded = rawDays !== '' && +rawDays === 0;
+      var excluded = String(m.状态 || '') === '停用' || (rawDays !== '' && +rawDays === 0);
       var targetDays = excluded ? 0 : ((+rawDays > 0) ? +rawDays : state.cfg.safety_days);
       var availDays = dailyAvg > 0 ? stock / dailyAvg : Infinity;
       var targetStock = dailyAvg * targetDays;

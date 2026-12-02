@@ -609,9 +609,11 @@
     var created = 0, refreshed = 0, kept = 0;
     var tasks = state.materials.map(function (m) {
       var code = m.物料编码;
-      var r = recommendFor(code);
       var p = state.plans[code];
       if (p && p.状态 === '已确认') { kept++; return null; }
+      /* 停用物料不再新建/刷新推荐；已有草稿记录原样保留，避免误删历史计划 */
+      if (String(m.状态 || '') === '停用') { if (p) kept++; return null; }
+      var r = recommendFor(code);
       if (!p) {
         p = newPlanRow(code, r.rec, r.basis);
         created++;

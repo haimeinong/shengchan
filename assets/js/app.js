@@ -659,7 +659,7 @@
     /* 成品候选 datalist */
     var dl = $('#finish-list');
     if (dl) {
-      dl.innerHTML = state.materials.filter(function (m) { return m.库存属性 === '成品'; }).map(function (m) {
+      dl.innerHTML = state.materials.filter(function (m) { return m.库存属性 === '成品' && !matIsOff(m); }).map(function (m) {
         return '<option value="' + esc(m.物料编码) + '">' + esc(m.物料名称) + '</option>';
       }).join('');
     }
@@ -1162,7 +1162,7 @@
       var kw = this.value.trim().toLowerCase();
       if (state.matMap[this.value.trim()]) pickInfo(this.value.trim());
       if (!kw) { acList.style.display = 'none'; return; }
-      var cands = state.materials.filter(function (m) { return m.库存属性 !== '半成品'; })
+      var cands = state.materials.filter(function (m) { return m.库存属性 !== '半成品' && !matIsOff(m); })
         .filter(function (m) {
           var c = String(m.物料编码).toLowerCase(), n = String(m.物料名称 || '').toLowerCase();
           return c.indexOf(kw) >= 0 || n.indexOf(kw) >= 0;
@@ -1401,12 +1401,15 @@
     var kw = $('#mat-search').value.trim().toLowerCase();
     var list = state.materials.slice().sort(function (a, b) { return a.物料编码.localeCompare(b.物料编码); });
     if (matAttrFilter) list = list.filter(function (m) { return (m.库存属性 || '') === matAttrFilter; });
+    if (matStatusFilter === '启用') list = list.filter(function (m) { return !matIsOff(m); });
+    if (matStatusFilter === '停用') list = list.filter(matIsOff);
     if (kw) list = list.filter(function (m) {
       return [m.物料编码, m.物料名称, m.产品系列, m['子分类(包装形态)'], m.产品形态, m.包装形式].join(' ').toLowerCase().indexOf(kw) >= 0;
     });
     if (!list.length) { toast('当前筛选下没有物料可导出', 'warn'); return; }
-    /* 列顺序：先 MAT_FIELDS 固定顺序，再追加每行中出现过的其它字段（如 计划补货数量、补货同步时间、工艺组、备注 等） */
+    /* 列顺序：先 MAT_FIELDS 固定顺序（状态紧随目标库存天数），再追加每行中出现过的其它字段 */
     var headers = MAT_FIELDS.slice();
+    headers.splice(headers.indexOf('目标库存天数') + 1, 0, '状态');
     list.forEach(function (m) {
       Object.keys(m).forEach(function (k) {
         if (headers.indexOf(k) < 0) headers.push(k);
@@ -1435,17 +1438,22 @@
 
   /* 库存属性快速筛选：''=全部 / 成品 / 半成品 */
   var matAttrFilter = '';
+  /* 状态筛选：''=全部 / 启用 / 停用（历史数据无该字段时按启用处理） */
+  var matStatusFilter = '';
+  function matIsOff(m) { return String((m && m.状态) || '') === '停用'; }
 
   function renderMaterial() {
     var kw = $('#mat-search').value.trim().toLowerCase();
     var list = state.materials.slice().sort(function (a, b) { return a.物料编码.localeCompare(b.物料编码); });
     if (matAttrFilter) list = list.filter(function (m) { return (m.库存属性 || '') === matAttrFilter; });
+    if (matStatusFilter === '启用') list = list.filter(function (m) { return !matIsOff(m); });
+    if (matStatusFilter === '停用') list = list.filter(matIsOff);
     if (kw) list = list.filter(function (m) {
       return [m.物料编码, m.物料名称, m.产品系列, m['子分类(包装形态)'], m.产品形态, m.包装形式].join(' ').toLowerCase().indexOf(kw) >= 0;
     });
     var tb = $('#mat-table tbody');
     if (!list.length) {
-      tb.innerHTML = '<tr><td colspan="11" class="empty">暂无物料，请先在【数据导入】建档或点"＋ 新增物料"</td></tr>';
+      tb.innerHTML = '<tr><td colspan="12" class="empty">暂无物料，请先在【数据导入】建档或点"＋ 新增物料"</td></tr>';
       return;
     }
     /* 按 产品系列 + 子分类 分组展示（可折叠），组色随库存属性：全成品紫 / 全半成品绿 / 混合灰 */
@@ -1460,13 +1468,13 @@
       var allFin = rows.every(function (m) { return m.库存属性 !== '半成品'; });
       var allSemi = rows.every(function (m) { return m.库存属性 === '半成品'; });
       var gcls = allSemi ? 'grp-semi' : (allFin ? 'grp-finish' : '');
-      var head = '<tr class="group-row cat-group ' + gcls + '" data-g="' + esc(gk) + '"><td colspan="11">'
+      var head = '<tr class="group-row cat-group ' + gcls + '" data-g="' + esc(gk) + '"><td colspan="12">'
         + '<span class="gi">▾</span>' + esc(gk)
         + ' <span class="g-count">（' + rows.length + ' 项）</span></td></tr>';
-      /* 行内仅保留 4 个常用字段可直接编辑（产品形态/包装形式/安全水位/目标库存天数），
+      /* 行内仅保留 5 个常用字段可直接编辑（产品形态/包装形式/安全水位/目标库存天数/状态），
        * 其余字段只读展示，点 ✎ 打开弹窗做详细编辑（含 产品系列/子分类 分组字段） */
       var body = rows.map(function (m) {
-        return '<tr class="detail-row" data-g="' + esc(gk) + '" data-code="' + esc(m.物料编码) + '">'
+        return '<tr class="detail-row' + (matIsOff(m) ? ' mat-off' : '') + '" data-g="' + esc(gk) + '" data-code="' + esc(m.物料编码) + '">'
           + '<td class="ro code">' + esc(m.物料编码) + '</td>'
           + '<td class="ro name">' + esc(m.物料名称 || '') + '</td>'
           + '<td class="ro">' + esc(m.规格型号 || '') + '</td>'
@@ -1476,6 +1484,7 @@
           + matInput(m, '包装形式')
           + '<td class="ro">' + esc(m.主单位 || '—') + '</td>'
           + matInput(m, '安全水位') + matInput(m, '目标库存天数')
+          + '<td>' + selectVal(['启用', '停用'], matIsOff(m) ? '停用' : '启用', '状态') + '</td>'
           + '<td><div class="row-actions"><button class="icon-btn edit" title="详细编辑（含产品系列/子分类）">✎</button><button class="icon-btn save" title="保存行内修改">✓</button><button class="icon-btn del" title="删除">🗑</button></div></td></tr>';
       }).join('');
       return head + body;
@@ -1530,8 +1539,21 @@
     if (!o.物料编码 && !code) { toast('物料编码不能为空', 'err'); return; }
     var old = state.matMap[code] || {};
     var rec = Object.assign({}, old, o);
-    DB.put('material', rec).then(function () { return DB.log({ 操作类型: '物料编辑', 详情: { 物料编码: code } }); })
-      .then(function () { afterChange(); toast('已保存 ' + code, 'ok'); });
+    var statusChanged = String(old.状态 || '启用') !== String(rec.状态 || '启用');
+    if (statusChanged) {
+      /* 停用不改历史：已有库存/已确认计划/待生产订单继续保留与参与推演，仅屏蔽后续新增入口 */
+      var msg = rec.状态 === '停用'
+        ? '将物料 ' + code + ' 停用？\n停用后不再出现在月计划推荐、备货建议、排产需求与新建订单下拉中；已有库存、已确认计划与在产订单仍保留。'
+        : '将物料 ' + code + ' 重新启用？';
+      if (!confirm(msg)) { renderMaterial(); return; }
+    }
+    DB.put('material', rec)
+      .then(function () {
+        return DB.log(statusChanged
+          ? { 操作类型: '物料状态变更', 详情: { 物料编码: code, 原状态: old.状态 || '启用', 新状态: rec.状态 } }
+          : { 操作类型: '物料编辑', 详情: { 物料编码: code } });
+      })
+      .then(function () { afterChange(); toast(statusChanged ? ('已' + (rec.状态 === '停用' ? '停用 ' : '启用 ') + code) : ('已保存 ' + code), 'ok'); });
   }
 
   /* ---------------- 物料编辑弹窗（新增 / 详细编辑共用，含 产品系列/子分类 分组字段） ---------------- */
@@ -1675,6 +1697,17 @@
         b.addEventListener('click', function () {
           matAttrFilter = b.getAttribute('data-v') || '';
           $all('button', seg).forEach(function (x) { x.classList.toggle('active', x === b); });
+          renderMaterial();
+        });
+      });
+    }
+    /* 状态筛选（全部 / 仅启用 / 仅停用） */
+    var stSeg = $('#mat-status-filter');
+    if (stSeg) {
+      $all('button', stSeg).forEach(function (b) {
+        b.addEventListener('click', function () {
+          matStatusFilter = b.getAttribute('data-v') || '';
+          $all('button', stSeg).forEach(function (x) { x.classList.toggle('active', x === b); });
           renderMaterial();
         });
       });

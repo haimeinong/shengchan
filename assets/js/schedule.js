@@ -11,7 +11,7 @@
   'use strict';
 
   /* 构建标识：与 index.html 中 schedule.js?v= 保持一致，便于排查"页面已更新但脚本仍是旧缓存"的问题 */
-  global.SCHED_BUILD = '20261128a';
+  global.SCHED_BUILD = '20261202a';
   try { console.info('[排产] schedule.js 构建 ' + global.SCHED_BUILD); } catch (e) {}
 
   /* ---------------- 通用工具 ---------------- */
@@ -137,6 +137,8 @@
       DB.all('schedule'), DB.all('prodorder')
     ]).then(function (r) {
       var mats = r[0] || [];
+      /* 保留全量物料：欠货与已确认计划属于已发生业务，停用后仍参与需求合并；
+       * 停用仅在「备货缺口」与「手动补充」等新增入口处排除 */
       state.materials = mats.filter(function (m) { return (m.库存属性 || '成品') === '成品'; });
       state.semiMaterials = mats.filter(function (m) { return m.库存属性 === '半成品'; });
       state.matMap = {};
@@ -362,6 +364,8 @@
     if (anchor) {
       var anchorDate = new Date(anchor + 'T00:00:00');
       state.materials.forEach(function (m) {
+        /* 停用物料不再产生备货缺口（备货属于新增建议）；欠货与已确认计划不受影响 */
+        if (String(m.状态 || '') === '停用') return;
         var rawDays = String(m.目标库存天数 == null ? '' : m.目标库存天数).trim();
         if (rawDays !== '' && +rawDays === 0) return;
         var targetDays = +rawDays > 0 ? +rawDays : 7;
@@ -2030,7 +2034,8 @@
 
       function renderList(kw) {
         kw = String(kw || '').trim().toLowerCase();
-        var pool = state.materials;
+        /* 手动补充属于新增入口，停用物料不出现在候选里 */
+        var pool = state.materials.filter(function (m) { return String(m.状态 || '') !== '停用'; });
         if (kw) {
           pool = pool.filter(function (m) {
             return String(m.物料编码).toLowerCase().indexOf(kw) >= 0

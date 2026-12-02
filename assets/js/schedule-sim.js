@@ -78,7 +78,8 @@
     cfg: {
       start: todayStr(), days: 30,
       hoursFin: 8, hoursSemi: 8, hoursManual: 8,
-      incChange: true, incPick: true
+      incChange: true, incPick: true,
+      simMonth: 'all'
     },
     mode: 'plan',
     fin: null, semi: null,
@@ -98,6 +99,7 @@
           case 'sim_hours_manual': if (+v > 0) state.cfg.hoursManual = +v; break;
           case 'sim_inc_change': state.cfg.incChange = String(v) !== '0'; break;
           case 'sim_inc_pick': state.cfg.incPick = String(v) !== '0'; break;
+          case 'sim_month': if (v) state.cfg.simMonth = String(v); break;
         }
       });
     });
@@ -111,7 +113,8 @@
       { 参数键: 'sim_hours_semi', 值: state.cfg.hoursSemi, 更新时间: ts },
       { 参数键: 'sim_hours_manual', 值: state.cfg.hoursManual, 更新时间: ts },
       { 参数键: 'sim_inc_change', 值: state.cfg.incChange ? '1' : '0', 更新时间: ts },
-      { 参数键: 'sim_inc_pick', 值: state.cfg.incPick ? '1' : '0', 更新时间: ts }
+      { 参数键: 'sim_inc_pick', 值: state.cfg.incPick ? '1' : '0', 更新时间: ts },
+      { 参数键: 'sim_month', 值: state.cfg.simMonth, 更新时间: ts }
     ]);
   }
 
@@ -319,6 +322,38 @@
     return String(m.产品系列 || '').trim() || String(m.产品形态 || '').trim() || '未分类';
   }
 
+  /* ---------------- 月份筛选 ---------------- */
+  /* 已确认月计划中出现过的不同月份（去重、升序），用于「推演月份」下拉 */
+  function planMonthList() {
+    var set = {};
+    Object.keys(state.planMap).forEach(function (k) {
+      var p = state.planMap[k];
+      if (!p || p.状态 !== '已确认' || !p.月份) return;
+      set[String(p.月份)] = 1;
+    });
+    return Object.keys(set).sort();
+  }
+  /* 本次推演纳入哪些月份的计划：选了具体月且该月确有已确认计划，则只用该月；否则用覆盖日期内的全部月份 */
+  function planMonths() {
+    var list = planMonthList();
+    if (state.cfg.simMonth && state.cfg.simMonth !== 'all' && list.indexOf(state.cfg.simMonth) >= 0) {
+      return [state.cfg.simMonth];
+    }
+    return coveredMonths();
+  }
+  /* 填充「推演月份」下拉选项，并按当前口径决定是否禁用（订单推演与月份无关） */
+  function populateMonthOptions() {
+    var sel = $('#sim-month');
+    if (!sel) return;
+    var list = planMonthList();
+    var cur = (state.cfg.simMonth && list.indexOf(state.cfg.simMonth) >= 0) ? state.cfg.simMonth : 'all';
+    state.cfg.simMonth = cur;   /* 边界归一：所选月份已无已确认计划时回退「全部」，避免空集 */
+    sel.innerHTML = '<option value="all">全部（覆盖日期内）</option>'
+      + list.map(function (ym) { return '<option value="' + esc(ym) + '">' + esc(ym) + '</option>'; }).join('');
+    sel.value = cur;
+    sel.disabled = (state.mode === 'order');
+  }
+
   /* ---------------- 作业池 ---------------- */
   function makeItem(o) {
     var g = String(o.deviceGroup || '').trim();
@@ -339,7 +374,7 @@
 
   /* 口径一：月计划剩余 */
   function itemsFromPlan() {
-    var months = coveredMonths();
+    var months = planMonths();
     var fin = [], semiMap = {}, missing = [];
 
     months.forEach(function (ym) {
@@ -731,6 +766,7 @@
     return arr;
   }
   function rebuild() {
+    populateMonthOptions();
     var dates = datesOf();
     var pool = state.mode === 'plan' ? itemsFromPlan() : itemsFromOrders();
     state.fin = buildBlock(pool.fin, state.cfg.hoursFin, dates);
@@ -757,6 +793,7 @@
     state.cfg.hoursManual = hm;
     state.cfg.incChange = !!$('#sim-inc-change').checked;
     state.cfg.incPick = !!$('#sim-inc-pick').checked;
+    state.cfg.simMonth = ($('#sim-month') && $('#sim-month').value) ? $('#sim-month').value : 'all';
     return true;
   }
 
@@ -785,6 +822,17 @@
         state.mode = b.getAttribute('data-mode');
         renderParams();
         rebuild();
+      });
+    }
+
+    var monthSel = $('#sim-month');
+    if (monthSel) {
+      monthSel.addEventListener('change', function () {
+        state.cfg.simMonth = monthSel.value || 'all';
+        /* 月计划口径下切换月份立即重推演；订单口径下只保存偏好（下拉已禁用，不会触发） */
+        saveCfg().then(function () {
+          if (state.mode === 'plan') rebuild();
+        }).catch(function (e) { toast('保存推演月份失败：' + (e.message || e), 'err'); });
       });
     }
     return state.cfgReady;
