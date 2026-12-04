@@ -35,14 +35,14 @@
  *   dim_worksection_semi  半成品工段档案     key: 工段编号          v7 新增
  *                      字段：工段编号(SL01-01，S+产线码-序号，与成品 L01-01 区分)/工段名称/
  *                            生产线(L01..L05)/工段序号/线体名称/工序类型/工艺路线/备注/更新时间
- *   dim_capacity_semi   半成品产能矩阵     key: id (auto)          v7 新增
- *                      唯一索引: idx_semi_form_section=[产品系列,子分类,产品形态,工段编号]
- *                      字段：产品系列(通用基料|专用前处理料|通用复配料|专用复配料)/
- *                            子分类(按加工工序)/产品形态/工段编号/借鉴值(默认kg/h)/实测值(kg/h)/
+ *   dim_capacity_semi   半成品产能矩阵     key: id (auto)          v7 新增  v9 改口径
+ *                      唯一索引: idx_semi_form_section=[子分类,产品形态,包装形式,工段编号]
+ *                      字段：子分类(按加工工序)/产品形态/包装形式(半成品工艺形态三键，v9 起替代产品系列)/
+ *                            工段编号/借鉴值(默认kg/h)/实测值(kg/h)/
  *                            领料时间(分钟)/调试换线清场时间(分钟)/设备类型(设备组)/启用日期/备注/更新时间
- *   fact_output_daily_semi 半成品每日产出  key: id (auto)          v7 新增
+ *   fact_output_daily_semi 半成品每日产出  key: id (auto)          v7 新增  v9 改口径
  *                      索引: idx_date/idx_section_date
- *                      字段：日期/工段编号/产品系列/子分类/产品形态/物料编码/
+ *                      字段：日期/工段编号/子分类/产品形态/包装形式/物料编码/
  *                            产出数量(主单位)/生产时间(小时)/换产清洗次数/备注
  *   op_log              操作审计日志      key: id (auto)
  * ============================================================ */
@@ -50,7 +50,7 @@
   'use strict';
 
   var DB_NAME = 'inventory_dashboard';
-  var DB_VERSION = 8;
+  var DB_VERSION = 9;
 
   var STORES = {
     material:      { name: 'mdl_material',      keyPath: '物料编码' },
@@ -134,13 +134,10 @@
           } catch (err4) { /* 索引已存在或表刚创建时忽略 */ }
         }
 
-        /* v6 → v7：半成品产能档案三张表索引 */
+        /* v6 → v7：半成品产能档案三张表索引（工艺形态三键索引在 v9 统一创建） */
         if (oldV < 7) {
           try {
             var semiCapStore = tx.objectStore(STORES.capacity_semi.name);
-            if (!semiCapStore.indexNames.contains('idx_semi_form_section')) {
-              semiCapStore.createIndex('idx_semi_form_section', ['产品系列', '子分类', '产品形态', '工段编号']);
-            }
             if (!semiCapStore.indexNames.contains('idx_semi_section')) semiCapStore.createIndex('idx_semi_section', '工段编号');
             var semiOutStore = tx.objectStore(STORES.output_semi.name);
             if (!semiOutStore.indexNames.contains('idx_date')) semiOutStore.createIndex('idx_date', '日期');
@@ -157,6 +154,23 @@
             if (!semiPoStore.indexNames.contains('idx_code')) semiPoStore.createIndex('idx_code', '半成品编码');
             if (!semiPoStore.indexNames.contains('idx_status')) semiPoStore.createIndex('idx_status', '状态');
           } catch (err6) { /* 索引已存在或表刚创建时忽略 */ }
+        }
+
+        /* v8 → v9：半成品工艺形态匹配键改为「子分类 / 产品形态 / 包装形式」
+         *   · 旧矩阵与产出记录不含包装形式，无法可靠迁移，按确认口径清空重建
+         *   · 三键索引同步改为新字段组合；产品系列不再参与匹配 */
+        if (oldV < 9) {
+          try {
+            var capStore9 = tx.objectStore(STORES.capacity_semi.name);
+            if (capStore9.indexNames.contains('idx_semi_form_section')) capStore9.deleteIndex('idx_semi_form_section');
+            if (!capStore9.indexNames.contains('idx_semi_form_section')) {
+              capStore9.createIndex('idx_semi_form_section', ['子分类', '产品形态', '包装形式', '工段编号']);
+            }
+          } catch (err7) { /* 全新库或索引已存在时忽略 */ }
+          try {
+            tx.objectStore(STORES.capacity_semi.name).clear();
+            tx.objectStore(STORES.output_semi.name).clear();
+          } catch (err8) { /* 表不存在时忽略 */ }
         }
       };
       req.onsuccess = function () { resolve(req.result); };

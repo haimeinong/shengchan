@@ -243,7 +243,7 @@
   /* ---------------- 半成品：形态 / 工时 ---------------- */
   function formKeyOf(m) {
     m = m || {};
-    return [String(m.产品系列 || '').trim(), String(m['子分类(包装形态)'] || '').trim(), String(m.产品形态 || '').trim()].join(' / ');
+    return [String(m['子分类(包装形态)'] || '').trim(), String(m.产品形态 || '').trim(), String(m.包装形式 || '').trim()].join(' / ');
   }
   function parseRateSemi(cap) {
     if (!cap) return null;
@@ -262,9 +262,9 @@
     var key = formKeyOf(m);
     var out = { line: '', sectionCode: '', sectionName: '', deviceGroup: '', unitHours: 0, setupHours: 0, missing: '' };
     var parts = key.split(' / ');
-    if (!parts[0] || !parts[1] || !parts[2]) { out.missing = '物料主数据缺少 产品系列/子分类/产品形态'; return out; }
+    if (!parts[0] || !parts[1] || !parts[2]) { out.missing = '物料主数据缺少 子分类 / 产品形态 / 包装形式'; return out; }
     var cands = state.semiCaps.filter(function (c) {
-      return c.产品系列 === parts[0] && c.子分类 === parts[1] && c.产品形态 === parts[2];
+      return c.子分类 === parts[0] && c.产品形态 === parts[1] && c.包装形式 === parts[2];
     }).map(function (c) {
       var ws = state.semiWs.filter(function (w) { return w.工段编号 === c.工段编号; })[0];
       return ws ? { cap: c, ws: ws } : null;

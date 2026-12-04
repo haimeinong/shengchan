@@ -149,18 +149,18 @@
     });
   }
 
-  /* ---------------- 形态 / 产能 ---------------- */
+  /* ---------------- 形态 / 产能（三键：子分类 / 产品形态 / 包装形式） ---------------- */
   function formKeyOf(m) {
     m = m || {};
-    return [String(m.产品系列 || '').trim(), String(m['子分类(包装形态)'] || '').trim(), String(m.产品形态 || '').trim()].join(' / ');
+    return [String(m['子分类(包装形态)'] || '').trim(), String(m.产品形态 || '').trim(), String(m.包装形式 || '').trim()].join(' / ');
   }
   function splitKey(key) {
     var p = String(key || '').split(' / ');
-    return { series: p[0] || '', sub: p[1] || '', form: p[2] || '' };
+    return { sub: p[0] || '', form: p[1] || '', pack: p[2] || '' };
   }
   function keyComplete(key) {
     var f = splitKey(key);
-    return !!(f.series && f.sub && f.form);
+    return !!(f.sub && f.form && f.pack);
   }
   function unitOf(code) {
     var m = state.semiMatMap[code] || {};
@@ -186,7 +186,7 @@
   function capsOfForm(key) {
     var f = splitKey(key);
     return state.semiCaps.filter(function (c) {
-      return c.产品系列 === f.series && c.子分类 === f.sub && c.产品形态 === f.form;
+      return c.子分类 === f.sub && c.产品形态 === f.form && c.包装形式 === f.pack;
     }).map(function (c) {
       var ws = state.semiWs.filter(function (w) { return w.工段编号 === c.工段编号; })[0] || null;
       return ws ? { cap: c, ws: ws } : null;
@@ -202,7 +202,7 @@
       rate: 0, unitHours: 0, change: 0, pick: 0, from: '', raw: '',
       unitBad: '', missing: ''
     };
-    if (!keyComplete(key)) { out.missing = '物料主数据缺少 产品系列/子分类/产品形态'; return out; }
+    if (!keyComplete(key)) { out.missing = '物料主数据缺少 子分类 / 产品形态 / 包装形式'; return out; }
     var cands = capsOfForm(key);
     if (!cands.length) { out.missing = '半成品产能矩阵未维护该形态的工段'; return out; }
     var hit = null, p = null;
@@ -270,7 +270,7 @@
         var m = state.semiMatMap[code] || {};
         byCode[code] = {
           code: code, name: m.物料名称 || '',
-          series: String(m.产品系列 || '').trim(), sub: String(m['子分类(包装形态)'] || '').trim(), form: String(m.产品形态 || '').trim(),
+          sub: String(m['子分类(包装形态)'] || '').trim(), form: String(m.产品形态 || '').trim(), pack: String(m.包装形式 || '').trim(),
           key: formKeyOf(m), unit: unitOf(code),
           need: 0, sources: {}, stock: 0, hasStock: false, pending: pending[code] || 0
         };
@@ -467,7 +467,7 @@
   function demandMatches(r) {
     var kw = state.keyword.toLowerCase();
     if (kw) {
-      var hay = [r.code, r.name, r.series, r.sub, r.form, r.key].join(' ').toLowerCase();
+      var hay = [r.code, r.name, r.sub, r.form, r.pack, r.key].join(' ').toLowerCase();
       if (hay.indexOf(kw) < 0) return false;
     }
     if (state.lineFilter && r.line !== state.lineFilter) return false;
@@ -498,7 +498,7 @@
         + '<td>' + priBadge(r.priority) + '</td>'
         + '<td class="code">' + esc(r.code) + '</td>'
         + '<td>' + esc(r.name) + '</td>'
-        + '<td><div>' + esc(r.series) + ' · ' + esc(r.sub) + '</div><div class="muted">' + esc(r.form) + '</div></td>'
+        + '<td><div>' + esc(r.sub) + ' · ' + esc(r.form) + '</div><div class="muted">' + esc(r.pack) + '</div></td>'
         + '<td class="num">' + fmtNum(r.need) + ' <span class="muted">' + esc(r.unit) + '</span></td>'
         + '<td class="num">' + (r.hasStock ? fmtNum(r.stock) : '<span class="muted">—</span>') + '</td>'
         + '<td class="num">' + (r.pending ? fmtNum(r.pending) : '—') + '</td>'
@@ -967,9 +967,9 @@
       var m = state.semiMatMap[t.code] || {};
       return {
         排产日期: t.date, 半成品编码: t.code, 物料名称: m.物料名称 || '',
-        产品系列: String(m.产品系列 || '').trim(),
         子分类: String(m['子分类(包装形态)'] || '').trim(),
         产品形态: String(m.产品形态 || '').trim(),
+        包装形式: String(m.包装形式 || '').trim(),
         单位: unitOf(t.code),
         生产线: t.line, 工段编号: t.sectionCode || '', 工段名称: t.sectionName || '',
         设备组: t.deviceType || '',
@@ -1017,9 +1017,9 @@
       return {
         订单号: prefix + seq(++max), 批次号: '',
         半成品编码: t.code, 物料名称: m.物料名称 || '',
-        产品系列: String(m.产品系列 || '').trim(),
         子分类: String(m['子分类(包装形态)'] || '').trim(),
         产品形态: String(m.产品形态 || '').trim(),
+        包装形式: String(m.包装形式 || '').trim(),
         单位: unitOf(t.code),
         生产线: t.line, 工段编号: t.sectionCode || '', 工段名称: t.sectionName || '',
         设备组: t.deviceType || '',
@@ -1185,9 +1185,13 @@
     });
     var outRow = null;
     if (o.工段编号) {
+      /* 三键以物料主数据为准（旧订单可能只存了旧字段，避免写入缺包装形式的产出记录） */
+      var om = state.semiMatMap[o.半成品编码] || {};
       outRow = {
         日期: date, 工段编号: o.工段编号,
-        产品系列: o.产品系列 || '', 子分类: o.子分类 || '', 产品形态: o.产品形态 || '',
+        子分类: String(om['子分类(包装形态)'] || o.子分类 || '').trim(),
+        产品形态: String(om.产品形态 || o.产品形态 || '').trim(),
+        包装形式: String(om.包装形式 || o.包装形式 || '').trim(),
         物料编码: o.半成品编码,
         产出数量: round2(qty),
         生产时间: round2(qty * (+o.单件工时 || 0)),
