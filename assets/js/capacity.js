@@ -94,9 +94,11 @@
           return (b.id || 0) - (a.id || 0);
         });
         state.materials = r[3] || [];
-        /* 矩阵行 = 工艺形态（产品形态-包装形式，如 粉料-玻璃瓶装；未填包装形式则仅产品形态） */
+        /* 成品矩阵行 = 工艺形态（产品形态-包装形式，如 粉料-玻璃瓶装；未填包装形式则仅产品形态）
+         * 只取成品物料，避免半成品的产品形态/包装形式混入成品档案与成品录入下拉 */
         var formSet = {};
         state.materials.forEach(function (m) {
+          if ((m.库存属性 || '') === '半成品') return;
           var base = String(m.产品形态 || '').trim();
           if (!base) return;
           var pack = String(m.包装形式 || '').trim();
