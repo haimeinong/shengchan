@@ -72,7 +72,11 @@
     /* 半成品（v7）：独立三张表，与成品互不影响 */
     semiWs: [], semiCaps: [], semiOuts: [], semiMaterials: [], semiForms: [], semiFormMap: {},
     semiMissing: [], semiSubs: [],
-    semiFilterText: '', semiLine: '', semiSub: '', curTab: 'final'
+    semiFilterText: '', semiLine: '', semiSub: '', curTab: 'final',
+    /* 每日实际产出来源筛选：''=全部 / auto=生产订单完工自动写入 / manual=手工录入 */
+    outSource: '', semiOutSource: '',
+    /* 每日实际产出模糊搜索：工段 / 产品形态 / 物料编码 */
+    outSearch: '', semiOutSearch: ''
   };
 
   /* 半成品工艺形态三键：子分类 / 产品形态 / 包装形式（v9 起；产品系列不再参与匹配） */
@@ -117,6 +121,8 @@
           var f = String(m.产品形态 || '').trim();
           var pack = String(m.包装形式 || '').trim();
           if (!sub || !f || !pack) {
+            /* 已停用物料不计入缺失提示（其历史档案不再要求补全） */
+            if (String(m.状态 || '') === '停用') return;
             var lack = [];
             if (!sub) lack.push('子分类');
             if (!f) lack.push('产品形态');
@@ -157,6 +163,11 @@
    *   4) 至少 2 条记录且累计工时 ≥ 2 小时才输出，避免单条异常值
    *   5) 借鉴值/实测值单位为 kg 时不输出（产出按箱统计，无法换算） */
   var REF_DAYS = 30;
+  /* 产出记录来源：备注以「生产订单完工自动写入」开头即视为生产订单自动写入，其余为手工录入 */
+  function isAutoOutput(o) {
+    return /^生产订单完工自动写入/.test(String((o && o.备注) || ''));
+  }
+
   function daysAgoStr(n) {
     var d = new Date();
     d.setDate(d.getDate() - n);
@@ -472,11 +483,18 @@
    * ============================================================ */
   function renderOutTable() {
     var tb = $('#cap-out-table tbody'); if (!tb) return;
-    if (!state.outputs.length) {
-      tb.innerHTML = '<tr><td colspan="9" class="empty">暂无产出记录，点上方"+ 录入产出"开始</td></tr>';
+    var list = state.outputs;
+    if (state.outSource === 'auto') list = list.filter(function (o) { return isAutoOutput(o); });
+    else if (state.outSource === 'manual') list = list.filter(function (o) { return !isAutoOutput(o); });
+    if (state.outSearch) list = list.filter(function (o) {
+      var ws = state.worksections.find(function (w) { return w.工段编号 === o.工段编号; });
+      return [o.工段编号, ws ? ws.工段名称 : '', o.产品形态, o.物料编码].join(' ').toLowerCase().indexOf(state.outSearch) >= 0;
+    });
+    list = list.slice(0, 200);
+    if (!list.length) {
+      tb.innerHTML = '<tr><td colspan="9" class="empty">' + ((state.outSource || state.outSearch) ? '当前筛选下无产出记录' : '暂无产出记录，点上方"+ 录入产出"开始') + '</td></tr>';
       return;
     }
-    var list = state.outputs.slice(0, 200);
     tb.innerHTML = list.map(function (o) {
       var ws = state.worksections.find(function (w) { return w.工段编号 === o.工段编号; });
       return '<tr data-id="' + (o.id != null ? o.id : '') + '">'
@@ -913,11 +931,18 @@
   /* ---------- 4.3 半成品每日实际产出 ---------- */
   function renderSemiOutTable() {
     var tb = $('#caps-out-table tbody'); if (!tb) return;
-    if (!state.semiOuts.length) {
-      tb.innerHTML = '<tr><td colspan="9" class="empty">暂无半成品产出记录，点右上角"+ 录入半成品产出"开始</td></tr>';
+    var list = state.semiOuts;
+    if (state.semiOutSource === 'auto') list = list.filter(function (o) { return isAutoOutput(o); });
+    else if (state.semiOutSource === 'manual') list = list.filter(function (o) { return !isAutoOutput(o); });
+    if (state.semiOutSearch) list = list.filter(function (o) {
+      var ws = state.semiWs.find(function (w) { return w.工段编号 === o.工段编号; });
+      return [o.工段编号, ws ? ws.工段名称 : '', o.子分类, o.产品形态, o.包装形式, o.物料编码].join(' ').toLowerCase().indexOf(state.semiOutSearch) >= 0;
+    });
+    list = list.slice(0, 200);
+    if (!list.length) {
+      tb.innerHTML = '<tr><td colspan="9" class="empty">' + ((state.semiOutSource || state.semiOutSearch) ? '当前筛选下无半成品产出记录' : '暂无半成品产出记录，点右上角"+ 录入半成品产出"开始') + '</td></tr>';
       return;
     }
-    var list = state.semiOuts.slice(0, 200);
     tb.innerHTML = list.map(function (o) {
       var ws = state.semiWs.find(function (w) { return w.工段编号 === o.工段编号; });
       var unit = semiUnitOf(o.子分类, o.产品形态, o.包装形式);
@@ -1132,6 +1157,36 @@
       sSearch.addEventListener('input', function () {
         state.semiFilterText = (sSearch.value || '').toLowerCase();
         renderSemiMatrix();
+      });
+    }
+
+    /* ---- 每日实际产出来源筛选（全部 / 生产订单自动写入 / 手工录入） ---- */
+    function bindOutSource(sel, key, render) {
+      if (!sel) return;
+      var btns = Array.prototype.slice.call(sel.querySelectorAll('button'));
+      btns.forEach(function (b) {
+        b.addEventListener('click', function () {
+          state[key] = b.getAttribute('data-v') || '';
+          btns.forEach(function (x) { x.classList.toggle('active', x === b); });
+          render();
+        });
+      });
+    }
+    bindOutSource($('#cap-out-source-filter'), 'outSource', renderOutTable);
+    bindOutSource($('#caps-out-source-filter'), 'semiOutSource', renderSemiOutTable);
+    /* 每日实际产出模糊搜索（工段 / 产品形态 / 物料编码） */
+    var outSearch = $('#cap-out-search');
+    if (outSearch) {
+      outSearch.addEventListener('input', function () {
+        state.outSearch = (outSearch.value || '').trim().toLowerCase();
+        renderOutTable();
+      });
+    }
+    var semiOutSearch = $('#caps-out-search');
+    if (semiOutSearch) {
+      semiOutSearch.addEventListener('input', function () {
+        state.semiOutSearch = (semiOutSearch.value || '').trim().toLowerCase();
+        renderSemiOutTable();
       });
     }
   }
