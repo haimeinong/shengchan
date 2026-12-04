@@ -495,6 +495,8 @@ table.grid.edit td input:focus, table.grid.edit td select:focus { border-color: 
 #mat-edit-mask .modal-foot { display: flex; justify-content: flex-end; gap: 8px; }
 /* 产能矩阵行头：工艺形态名 + 产线标签 */
 .matrix td.sticky-col .form-name { font-weight: 600; }
+/* 半成品产能矩阵：三键（子分类/产品形态/包装形式）缺失提示 */
+.caps-missing-tip { margin: 10px 12px 0; padding: 8px 12px; border: 1px solid #fcd34d; background: #fffbeb; color: #92400e; border-radius: 6px; font-size: 12.5px; line-height: 1.6; }
 .matrix td.sticky-col .tag { display: inline-block; margin-top: 4px; max-width: 150px; white-space: normal; line-height: 1.4; }
 
 /* ===== 库存流水：成品/半成品子页切换 ===== */
