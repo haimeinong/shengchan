@@ -1147,6 +1147,14 @@
             <button class="btn btn-primary btn-sm" id="cap-out-add">+ 录入产出</button>
           </div>
           <div class="panel-body">
+            <div class="filter-bar" style="margin-bottom:10px">
+              <div class="seg" id="cap-out-source-filter">
+                <button data-v="" class="active">全部</button>
+                <button data-v="auto">自动写入</button>
+                <button data-v="manual">手工录入</button>
+              </div>
+              <input type="search" id="cap-out-search" placeholder="搜索工段 / 产品形态 / 物料编码">
+            </div>
             <div class="inline-editor" id="cap-out-editor" hidden></div>
             <div class="table-wrap">
               <table class="grid" id="cap-out-table">
@@ -1209,6 +1217,14 @@
               <button class="btn btn-primary btn-sm" id="caps-out-add">+ 录入半成品产出</button>
             </div>
             <div class="panel-body">
+              <div class="filter-bar" style="margin-bottom:10px">
+                <div class="seg" id="caps-out-source-filter">
+                  <button data-v="" class="active">全部</button>
+                  <button data-v="auto">自动写入</button>
+                  <button data-v="manual">手工录入</button>
+                </div>
+                <input type="search" id="caps-out-search" placeholder="搜索工段 / 产品形态 / 物料编码">
+              </div>
               <div class="inline-editor" id="caps-out-editor" hidden></div>
               <div class="table-wrap">
                 <table class="grid" id="caps-out-table">
@@ -1367,7 +1383,7 @@
 <script src="assets/js/db.js?v=20261204a"></script>
 <script src="assets/js/import.js?v=20261014a"></script>
 <script src="assets/js/backup.js?v=20261014a"></script>
-<script src="assets/js/capacity.js?v=20261204a"></script>
+<script src="assets/js/capacity.js?v=20261204c"></script>
 <script src="assets/js/replenish.js?v=20261202a"></script>
 <script src="assets/js/plan.js?v=20261202a"></script>
 <script src="assets/js/semidemand.js?v=20261020b"></script>
