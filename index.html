@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="库存看板">
-<link rel="stylesheet" href="assets/css/style.css?v=20261202a">
+<link rel="stylesheet" href="assets/css/style.css?v=20261204a">
 </head>
 <body>
 <div class="app">
@@ -926,7 +926,7 @@
 
           <div class="panel">
             <div class="panel-head">
-              <h2>半成品排产需求清单<span class="hint">按 产品系列 / 子分类 / 产品形态 匹配半成品工段 · 点「详情」查看成品来源 · 缺口 = 需求 − 库存 − 在途</span></h2>
+              <h2>半成品排产需求清单<span class="hint">按 子分类 / 产品形态 / 包装形式 匹配半成品工段 · 点「详情」查看成品来源 · 缺口 = 需求 − 库存 − 在途</span></h2>
               <div class="filter-bar">
                 <input type="search" id="ss-search" placeholder="筛选：编码/名称/系列">
                 <select id="ss-line-filter"><option value="">全部产线</option></select>
@@ -1185,14 +1185,15 @@
 
           <div class="panel">
             <div class="panel-head">
-              <h2>半成品产能矩阵（借鉴值 / 实测值，单位 kg/h）<span class="hint">行=产品系列 / 子分类 / 产品形态（来自半成品物料主数据） 列=半成品工段 · 双击单元格编辑 借鉴值/实测值/领料时间/调试换线清场时间/设备组/备注</span></h2>
+              <h2>半成品产能矩阵（借鉴值 / 实测值，单位 kg/h）<span class="hint">行=子分类 / 产品形态 / 包装形式（来自半成品物料主数据，三者缺一不生成行） 列=半成品工段 · 双击单元格编辑 借鉴值/实测值/领料时间/调试换线清场时间/设备组/备注</span></h2>
               <div class="filter-bar">
                 <select id="caps-line-filter"></select>
-                <select id="caps-series-filter"></select>
-                <input type="search" id="caps-form-search" placeholder="筛选：产品系列/子分类/产品形态">
+                <select id="caps-sub-filter"></select>
+                <input type="search" id="caps-form-search" placeholder="筛选：子分类/产品形态/包装形式">
               </div>
             </div>
             <div class="panel-body no-pad">
+              <div class="caps-missing-tip" id="caps-semi-missing-tip" hidden></div>
               <div class="table-wrap matrix-wrap">
                 <table class="grid matrix" id="caps-matrix-table">
                   <thead><tr></tr></thead>
@@ -1212,7 +1213,7 @@
               <div class="table-wrap">
                 <table class="grid" id="caps-out-table">
                   <thead><tr>
-                    <th>日期</th><th>工段</th><th>工艺形态（产品系列/子分类/产品形态）</th>
+                    <th>日期</th><th>工段</th><th>工艺形态（子分类/产品形态/包装形式）</th>
                     <th>物料编码</th><th class="num">产出数量(主单位)</th>
                     <th class="num">生产时间(小时)</th><th class="num">换产清洗次数</th>
                     <th>备注</th><th class="op-col">操作</th>
@@ -1363,16 +1364,16 @@
 <div class="toast-wrap" id="toast-wrap"></div>
 
 <script src="assets/lib/xlsx.full.min.js?v=20261014a"></script>
-<script src="assets/js/db.js?v=20261130b"></script>
+<script src="assets/js/db.js?v=20261204a"></script>
 <script src="assets/js/import.js?v=20261014a"></script>
 <script src="assets/js/backup.js?v=20261014a"></script>
-<script src="assets/js/capacity.js?v=20261130a"></script>
+<script src="assets/js/capacity.js?v=20261204a"></script>
 <script src="assets/js/replenish.js?v=20261202a"></script>
 <script src="assets/js/plan.js?v=20261202a"></script>
 <script src="assets/js/semidemand.js?v=20261020b"></script>
 <script src="assets/js/schedule.js?v=20261202a"></script>
-<script src="assets/js/schedule-semi.js?v=20261130b"></script>
-<script src="assets/js/schedule-sim.js?v=20261202a"></script>
+<script src="assets/js/schedule-semi.js?v=20261204a"></script>
+<script src="assets/js/schedule-sim.js?v=20261204a"></script>
 <script src="assets/js/app.js?v=20261202a"></script>
 <script>
 /* 版本自检：页面与脚本版本不一致时给出明确提示（常见于 JS 未上传或浏览器缓存旧脚本） */
