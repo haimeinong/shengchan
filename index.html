@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="库存看板">
-<link rel="stylesheet" href="assets/css/style.css?v=20261204a">
+<link rel="stylesheet" href="assets/css/style.css?v=20261204c">
 </head>
 <body>
 <div class="app">
@@ -709,6 +709,7 @@
             <button class="sched-tab active" data-sched-tab="final">成品排产</button>
             <button class="sched-tab" data-sched-tab="semi">半成品排产</button>
             <button class="sched-tab" data-sched-tab="sim">时间推演</button>
+            <button class="sched-tab" data-sched-tab="review">计划复盘</button>
           </span>
         </div>
 
@@ -1094,6 +1095,115 @@
             </div>
           </div>
         </div><!-- /#sched-tab-sim -->
+
+        <div id="sched-tab-review" hidden>
+          <div class="panel">
+            <div class="panel-head">
+              <h2>计划复盘<span class="hint">已确认成品月计划 vs 每日实际产出 · 产出按日期归月 · 纯前端计算，不写库</span></h2>
+            </div>
+            <div class="panel-body">
+              <div class="pr-filters">
+                <label>月份 <input type="month" id="pr-month"></label>
+                <label>设备组 <select id="pr-device"><option value="">全部设备组</option></select></label>
+                <label>产品系列 <select id="pr-series"><option value="">全部系列</option></select></label>
+                <label>产品形态 <select id="pr-form"><option value="">全部形态</option></select></label>
+                <label>包装形式 <select id="pr-pack"><option value="">全部包装</option></select></label>
+                <button class="btn btn-sm" id="pr-reset">重置筛选</button>
+              </div>
+              <div class="sched-tip">实际产出按「产出日期」归月；同物料同日若存在「生产订单完工自动写入」记录，则忽略同日手工录入并单独计数。提前备货计入本月会抬高当月完成率，分析时请结合进度节奏判断。</div>
+            </div>
+          </div>
+
+          <div class="kpi-grid" id="pr-kpi"></div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>设备组达成<span class="hint">按缺口降序 · 计划量按工艺形态映射的默认产线/工段归集，不做产能占比分摊</span></h2>
+            </div>
+            <div class="panel-body no-pad">
+              <div class="table-wrap flow-scroll">
+                <table class="grid" id="pr-device-table">
+                  <thead><tr>
+                    <th>设备组</th><th class="num">计划量(箱)</th><th class="num">实际产出(箱)</th>
+                    <th class="num">完成率</th><th class="num">缺口(箱)</th><th class="num">进度差</th><th class="num">剩余需日均(箱/天)</th>
+                  </tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>结构对比<span class="hint">计划占比 vs 实际占比 · 可切换维度</span></h2>
+              <span class="seg" id="pr-dim">
+                <button class="active" data-dim="series">产品系列</button>
+                <button data-dim="form">产品形态</button>
+                <button data-dim="pack">包装形式</button>
+              </span>
+            </div>
+            <div class="panel-body" id="pr-structure"><div class="empty">暂无数据</div></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>进度节奏<span class="hint">累计实际产出 vs 计划线性节奏 · 红虚线为今日 · 灰底为剩余日期</span></h2>
+            </div>
+            <div class="panel-body">
+              <div id="pr-rhythm-chart"><div class="empty">暂无数据</div></div>
+              <div class="pr-meta" id="pr-rhythm-meta"></div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>品种明细与风险清单<span class="hint">按缺口降序 · 标签含义见页脚</span></h2>
+            </div>
+            <div class="pr-tag-summary" id="pr-tag-summary"></div>
+            <div class="panel-body no-pad">
+              <div class="table-wrap flow-scroll">
+                <table class="grid" id="pr-detail-table">
+                  <thead><tr>
+                    <th>物料编码</th><th>物料名称</th><th>产品系列</th><th>工艺形态</th><th>设备组</th>
+                    <th class="num">计划量(箱)</th><th class="num">实际产出(箱)</th><th class="num">完成率</th><th class="num">缺口(箱)</th><th>标签</th>
+                  </tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="panel-foot">
+              口径说明：① 实际产出按「产出日期」归月，提前备货计入本月会抬高完成率；② 同物料同日存在「生产订单完工自动写入」记录时，忽略同日手工录入；
+              ③ 计划量按工艺形态映射的默认产线/工段归集到设备组，不做产能占比分摊，映射不到的单列「未匹配设备组」；
+              ④ 产能受限 = 剩余量 × 单件工时 ＞ 设备组本月剩余天数 × 8 小时；⑤ 停用物料仍纳入统计并标记。
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>计划外物料库存与动销<span class="hint">本月无已确认计划的成品 · 按最新库存快照 · 不受设备组筛选影响</span></h2>
+            </div>
+            <div class="panel-body">
+              <div class="pr-meta" id="pr-nonplan-kpi"></div>
+            </div>
+            <div class="panel-body no-pad">
+              <div class="table-wrap flow-scroll">
+                <table class="grid" id="pr-nonplan-table">
+                  <thead><tr>
+                    <th>物料编码</th><th>物料名称</th><th>产品系列</th><th class="num">当前库存(箱)</th>
+                    <th class="num">近30天出库</th><th class="num">月均动销</th><th class="num">可售月数</th>
+                    <th>最早剩余批次</th><th class="num">库龄(天)</th><th>风险标签</th>
+                  </tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="panel-foot">
+              口径说明：仅统计「本月无已确认计划」且当前库存不为 0 的成品；库存取最新快照，近30天/90天出库按库存流水推算。
+              可售月数 = 当前库存 ÷ 月均动销（近90天出库 ÷ 3）；月均动销 &lt; 20 标「月均&lt;20」，可售 ≥ 3 个月标「库存过高」，≥ 6 个月标「严重积压」。
+              库龄按先进先出后仍占用库存的最早批次生产日期估算，≥ 90 天/180 天提示；无批次记录标「无批次」。
+            </div>
+          </div>
+        </div><!-- /#sched-tab-review -->
       </section>
       <section class="view" id="view-capacity">
         <div class="filter-bar cap-tab-bar">
@@ -1388,9 +1498,10 @@
 <script src="assets/js/plan.js?v=20261202a"></script>
 <script src="assets/js/semidemand.js?v=20261020b"></script>
 <script src="assets/js/schedule.js?v=20261202a"></script>
-<script src="assets/js/schedule-semi.js?v=20261204a"></script>
+<script src="assets/js/schedule-semi.js?v=20261204b"></script>
 <script src="assets/js/schedule-sim.js?v=20261204a"></script>
-<script src="assets/js/app.js?v=20261202a"></script>
+<script src="assets/js/plan-review.js?v=20261204b"></script>
+<script src="assets/js/app.js?v=20261202b"></script>
 <script>
 /* 版本自检：页面与脚本版本不一致时给出明确提示（常见于 JS 未上传或浏览器缓存旧脚本） */
 window.addEventListener('load', function () {
