@@ -1275,9 +1275,11 @@
     var fin = document.getElementById('sched-tab-final');
     var semi = document.getElementById('sched-tab-semi');
     var sim = document.getElementById('sched-tab-sim');
+    var review = document.getElementById('sched-tab-review');
     if (fin) fin.hidden = tab !== 'final';
     if (semi) semi.hidden = tab !== 'semi';
     if (sim) sim.hidden = tab !== 'sim';
+    if (review) review.hidden = tab !== 'review';
     $all('#sched-tab-bar .sched-tab').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-sched-tab') === tab);
     });
@@ -1286,6 +1288,9 @@
     }
     if (tab === 'sim' && window.ScheduleSimView) {
       ScheduleSimView.render().catch(function (e) { toast('时间推演加载失败：' + (e.message || e), 'err'); });
+    }
+    if (tab === 'review' && window.PlanReviewView) {
+      PlanReviewView.render().catch(function (e) { toast('计划复盘加载失败：' + (e.message || e), 'err'); });
     }
   }
 

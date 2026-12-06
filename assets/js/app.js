@@ -1782,6 +1782,8 @@
     if (v === 'semidemand' && window.SemiDemandView) SemiDemandView.render();
     if (v === 'schedule' && window.ScheduleView) ScheduleView.render();
     if (v === 'schedule' && window.SemiScheduleView) SemiScheduleView.render();
+    var reviewPane = document.getElementById('sched-tab-review');
+    if (v === 'schedule' && reviewPane && !reviewPane.hidden && window.PlanReviewView) PlanReviewView.render();
     /* 主视图按需渲染：只有数据变化过（renderedView 无标记）才重建，避免每次切菜单都重绘 */
     if (!renderedView[v]) renderView(v);
   }
