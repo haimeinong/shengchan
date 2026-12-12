@@ -75,12 +75,14 @@
   var TAG_ORDER = ['已完成', '正常', '滞后', '未开工', '未排产', '排了未完工', '计划外产出', '产能受限', '未匹配设备组', '停用'];
   /* 计划外物料库存/动销分析阈值 */
   var NONPLAN = { smallMove: 20, excessMonths: 3, severeMonths: 6, ageWarn: 90, ageDanger: 180 };
+  var NONPLAN_TAG_ORDER = ['呆滞', '严重积压', '库存过高', '库龄≥180天', '库龄≥90天', '负库存', '月均<20', '无批次', '停用'];
 
   /* ---------------- 状态 ---------------- */
   var state = {
     materials: [], matMap: {}, plans: [], outputs: [], stocks: [],
     worksections: [], capacities: [], lineMap: {}, tasks: [], orders: [],
     month: '', filters: { device: '', series: '', form: '', pack: '' },
+    detailTag: '', nonPlanTag: '',
     dim: 'series', model: null, bound: false, loading: null
   };
 
@@ -478,6 +480,27 @@
     sel.value = use;
     return use;
   }
+  function syncTagFilter(id, key, counts, order) {
+    var sel = document.getElementById(id);
+    if (!sel) return '';
+    order = order || [];
+    var labels = Object.keys(counts).sort(function (a, b) {
+      var ai = order.indexOf(a), bi = order.indexOf(b);
+      if (ai < 0 && bi < 0) return a.localeCompare(b, 'zh-CN');
+      if (ai < 0) return 1;
+      if (bi < 0) return -1;
+      return ai - bi;
+    });
+    var use = counts[state[key]] ? state[key] : '';
+    var opts = ['<option value="">全部标签</option>'];
+    labels.forEach(function (label) {
+      opts.push('<option value="' + esc(label) + '">' + esc(label) + '（' + counts[label] + '）</option>');
+    });
+    sel.innerHTML = opts.join('');
+    sel.value = use;
+    state[key] = use;
+    return use;
+  }
   function syncFilterOptions(model) {
     var changed = false;
     function set(key, id, values, allText) {
@@ -683,21 +706,39 @@
     var tb = $('#pr-detail-table tbody');
     var sumBox = $('#pr-tag-summary');
     if (!tb) return;
-    if (!m.items.length) {
-      tb.innerHTML = '<tr><td colspan="10" class="empty">当前筛选下暂无数据</td></tr>';
-      if (sumBox) sumBox.innerHTML = '';
-      return;
-    }
+
+    /* 标签选项与顶部统计均基于全局筛选后的完整清单，不受本表标签筛选影响 */
     var counts = {};
-    var rows = m.items.slice().sort(function (a, b) {
+    m.items.forEach(function (it) {
+      tagsOf(it, m).forEach(function (t) { counts[t.label] = (counts[t.label] || 0) + 1; });
+    });
+    var selected = syncTagFilter('pr-detail-tag', 'detailTag', counts, TAG_ORDER);
+
+    if (sumBox) {
+      var chips = [];
+      TAG_ORDER.forEach(function (label) {
+        if (counts[label]) {
+          var cls = { '已完成': 'green', '正常': 'blue', '滞后': 'amber', '未开工': 'red', '未排产': 'gray', '排了未完工': 'amber', '计划外产出': 'gray', '产能受限': 'red', '未匹配设备组': 'amber', '停用': 'gray' }[label] || 'gray';
+          chips.push('<span class="tag tag-' + cls + '">' + esc(label) + ' ' + counts[label] + '</span>');
+        }
+      });
+      sumBox.innerHTML = !m.items.length ? '' : (chips.length ? chips.join(' ') : '<span class="hint">全部品种均正常，暂无风险标签</span>');
+    }
+
+    var rows = m.items.filter(function (it) {
+      return !selected || tagsOf(it, m).some(function (t) { return t.label === selected; });
+    }).sort(function (a, b) {
       var ga = Math.max(0, a.plan - a.actual), gb = Math.max(0, b.plan - b.actual);
       if (Math.abs(gb - ga) > 0.0001) return gb - ga;
       return String(a.code).localeCompare(String(b.code));
     });
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="10" class="empty">' + (selected ? '当前标签筛选下暂无数据' : '当前筛选下暂无数据') + '</td></tr>';
+      return;
+    }
     var html = '';
     rows.forEach(function (it) {
       var tags = tagsOf(it, m);
-      tags.forEach(function (t) { counts[t.label] = (counts[t.label] || 0) + 1; });
       var rate = it.plan > 0 ? it.actual / it.plan : null;
       var gap = Math.max(0, it.plan - it.actual);
       var off = String(it.m.状态 || '') === '停用';
@@ -714,17 +755,6 @@
         + '<td>' + tags.map(tagHtml).join(' ') + '</td></tr>';
     });
     tb.innerHTML = html;
-
-    if (sumBox) {
-      var chips = [];
-      TAG_ORDER.forEach(function (label) {
-        if (counts[label]) {
-          var cls = { '已完成': 'green', '正常': 'blue', '滞后': 'amber', '未开工': 'red', '未排产': 'gray', '排了未完工': 'amber', '计划外产出': 'gray', '产能受限': 'red', '未匹配设备组': 'amber', '停用': 'gray' }[label] || 'gray';
-          chips.push('<span class="tag tag-' + cls + '">' + esc(label) + ' ' + counts[label] + '</span>');
-        }
-      });
-      sumBox.innerHTML = chips.length ? chips.join(' ') : '<span class="hint">全部品种均正常，暂无风险标签</span>';
-    }
   }
 
   /* ---------------- 渲染：计划外物料库存与动销 ---------------- */
@@ -753,13 +783,21 @@
         + chip('可售≥' + NONPLAN.severeMonths + '月', over6 + ' 项', over6 > 0)
         + chip('最长库龄', maxAge ? (maxAge + ' 天') : '—', maxAge >= NONPLAN.ageWarn);
     }
+    var counts = {};
+    list.forEach(function (it) {
+      it.tags.forEach(function (t) { counts[t.label] = (counts[t.label] || 0) + 1; });
+    });
+    var selected = syncTagFilter('pr-nonplan-tag', 'nonPlanTag', counts, NONPLAN_TAG_ORDER);
+    var rows = list.filter(function (it) {
+      return !selected || it.tags.some(function (t) { return t.label === selected; });
+    });
     if (!tb) return;
-    if (!list.length) {
-      tb.innerHTML = '<tr><td colspan="10" class="empty">本月计划外且仍有库存的成品暂无数据</td></tr>';
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="10" class="empty">' + (selected ? '当前标签筛选下暂无数据' : '本月计划外且仍有库存的成品暂无数据') + '</td></tr>';
       return;
     }
     var html = '';
-    list.forEach(function (it) {
+    rows.forEach(function (it) {
       var off = String(it.m.状态 || '') === '停用';
       var monthsTxt = it.months == null ? (it.stock > 0 ? '∞' : '—') : fmtNum(it.months);
       var cls = [];
@@ -814,7 +852,19 @@
     var reset = $('#pr-reset');
     if (reset) reset.addEventListener('click', function () {
       state.filters = { device: '', series: '', form: '', pack: '' };
+      state.detailTag = '';
+      state.nonPlanTag = '';
       buildAndRender();
+    });
+    [
+      ['pr-detail-tag', 'detailTag', renderDetail],
+      ['pr-nonplan-tag', 'nonPlanTag', renderNonPlan]
+    ].forEach(function (cfg) {
+      var el = $('#' + cfg[0]);
+      if (el) el.addEventListener('change', function () {
+        state[cfg[1]] = this.value;
+        if (state.model) cfg[2](state.model);
+      });
     });
     var dimBar = $('#pr-dim');
     if (dimBar) dimBar.addEventListener('click', function (e) {
