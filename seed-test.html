@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><title>排产测试数据</title></head>
+<body>
+<h3>排产分析测试数据</h3>
+<p id="log">写入中…</p>
+<a href="index.html">进入看板</a>
+<script src="assets/js/db.js"></script>
+<script>
+(function () {
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function ds(offset) {
+    var d = new Date(); d.setDate(d.getDate() + offset);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  var today = ds(0), ym = today.slice(0, 7);
+
+  var materials = [
+    { 物料编码: 'T-F001', 物料名称: '测试粉料产品', 产品系列: '测试系列A', 产品形态: '粉料', 包装形式: '塑料瓶装', 库存属性: '成品', 目标库存天数: 7 },
+    { 物料编码: 'T-F002', 物料名称: '测试酱料产品', 产品系列: '测试系列B', 产品形态: '酱料', 包装形式: '玻璃瓶装', 库存属性: '成品', 目标库存天数: 7 },
+    { 物料编码: 'T-S001', 物料名称: '测试粉料基料', 产品系列: '半成品', 库存属性: '半成品' },
+    { 物料编码: 'T-S002', 物料名称: '测试酱料基料', 产品系列: '半成品', 库存属性: '半成品' }
+  ];
+  var worksections = [
+    { 工段编号: 'T-W0201', 工段名称: '混合', 生产线: 'L02', 工段序号: 1, 状态: '在用' },
+    { 工段编号: 'T-W0202', 工段名称: '灌装', 生产线: 'L02', 工段序号: 2, 状态: '在用' },
+    { 工段编号: 'T-W0301', 工段名称: '炒制调配', 生产线: 'L03', 工段序号: 1, 状态: '在用' }
+  ];
+  var capacity = [
+    { 工段编号: 'T-W0201', 产品形态: '粉料-塑料瓶装', 实测值: '20箱/h', 借鉴值: '', 领料时间: 15, 调试换线清场时间: 30 },
+    { 工段编号: 'T-W0202', 产品形态: '粉料-塑料瓶装', 实测值: '10箱/h', 借鉴值: '', 领料时间: 10, 调试换线清场时间: 20 },
+    { 工段编号: 'T-W0301', 产品形态: '酱料-玻璃瓶装', 实测值: '8箱/h', 借鉴值: '', 领料时间: 10, 调试换线清场时间: 30 }
+  ];
+  var stock = [
+    { 日期: ds(-2), 库存类型: '成品', 物料编码: 'T-F001', 数量: 120, 入库数量: 100, 出库数量: 20, 初期库存: 40 },
+    { 日期: ds(-2), 库存类型: '成品', 物料编码: 'T-F002', 数量: 60, 入库数量: 40, 出库数量: 10, 初期库存: 30 },
+    { 日期: ds(-2), 库存类型: '半成品', 物料编码: 'T-S001', 数量: 50, 入库数量: 50, 出库数量: 0, 初期库存: 0 },
+    { 日期: ds(-2), 库存类型: '半成品', 物料编码: 'T-S002', 数量: 100, 入库数量: 100, 出库数量: 0, 初期库存: 0 }
+  ];
+  var backorders = [
+    { 订单号: 'T-BO1', 行号: 1, 物料编码: 'T-F001', 欠货数量: 200, 需求日期: ds(1), 状态: '待排产' },
+    { 订单号: 'T-BO2', 行号: 1, 物料编码: 'T-F002', 欠货数量: 50, 需求日期: ds(2), 状态: '待排产' }
+  ];
+  var plan = [{ 月份: ym, 物料编码: 'T-F001', 计划数量: 100, 状态: '已确认', 确认人: '测试员' }];
+  var bom = [
+    { 成品编码: 'T-F001', 半成品编码: 'T-S001', 单耗: 0.5, 状态: '已确认' },
+    { 成品编码: 'T-F002', 半成品编码: 'T-S002', 单耗: 0.2, 状态: '已确认' }
+  ];
+  var orders = [
+    { 订单号: 'OPEN-T1', 批次号: 'T-F001-20261101-A', 物料编码: 'T-F001', 物料名称: '测试粉料产品', 产品形态: '粉料', 包装形式: '塑料瓶装', 生产线: 'L02', 生产日期: '2026-11-01', 计划数量: 80, 完工数量: 80, 班组: 'A', 类型: '期初', 状态: '已完工', 完工时间: '2026-11-01 18:00:00', 修改记录: [] },
+    { 订单号: 'OPEN-T2', 批次号: 'T-F001-20261110-B', 物料编码: 'T-F001', 物料名称: '测试粉料产品', 产品形态: '粉料', 包装形式: '塑料瓶装', 生产线: 'L02', 生产日期: '2026-11-10', 计划数量: 60, 完工数量: 60, 班组: 'B', 类型: '期初', 状态: '已完工', 完工时间: '2026-11-10 18:00:00', 修改记录: [] }
+  ];
+  var cfg = [
+    { 参数键: 'sched_start', 值: today },
+    { 参数键: 'sched_hours', 值: 8 },
+    { 参数键: 'sched_days', 值: 3 },
+    { 参数键: 'sched_batch_max', 值: 0 },
+    { 参数键: 'sched_inc_change', 值: '1' },
+    { 参数键: 'sched_inc_pick', 值: '1' },
+    { 参数键: 'sched_confirmer', 值: '测试员' }
+  ];
+
+  DB.ready().then(function () {
+    var clears = ['material', 'worksection', 'capacity', 'stock', 'backorder', 'plan', 'bom', 'line_map', 'schedule', 'prodorder'].map(function (k) { return DB.clear(k); });
+    return Promise.all(clears);
+  }).then(function () {
+    return Promise.all([
+      DB.bulkPut('material', materials),
+      DB.bulkPut('worksection', worksections),
+      DB.bulkPut('capacity', capacity),
+      DB.bulkPut('stock', stock),
+      DB.bulkPut('backorder', backorders),
+      DB.bulkPut('plan', plan),
+      DB.bulkPut('bom', bom),
+      DB.bulkPut('prodorder', orders),
+      DB.bulkPut('replenish_cfg', cfg)
+    ]);
+  }).then(function () {
+    document.getElementById('log').textContent = '测试数据写入完成，可以进入看板。';
+  }).catch(function (e) {
+    document.getElementById('log').textContent = '写入失败：' + (e.message || e);
+  });
+})();
+</script>
+</body>
+</html>
