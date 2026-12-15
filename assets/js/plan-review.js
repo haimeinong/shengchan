@@ -3,7 +3,8 @@
  *   用途：按本月已确认成品生产计划与每日实际产出，分析计划达成情况。
  *   口径：
  *     1) 实际产出按「产出日期」归月（fact_output_daily），第一版只分析成品；
- *     2) 同物料同日若存在「生产订单完工自动写入」记录，忽略同日手工记录；
+ *     2) 实际产出仅统计「生产订单完工自动写入」记录，手工记录用于产能推算，不纳入产出合计；
+ *        手工记录条数单独计数，供反向验证使用；
  *     3) 计划量按工艺形态映射的默认产线/工段归集到设备组，不做产能占比分摊，
  *        映射不到的单列「未匹配设备组」；
  *     4) 停用物料纳入统计，单独标记。
@@ -183,29 +184,20 @@
     };
   }
 
-  /* ---------------- 实际产出：归月 + 同日去重 ---------------- */
+  /* ---------------- 实际产出：归月，仅统计生产订单完工自动写入 ---------------- */
   function aggregateOutputs(month) {
-    var groups = {};
+    var byCode = {}, byCodeDay = {}, ignored = 0;
     state.outputs.forEach(function (o) {
       var date = String(o.日期 || '');
       if (date.slice(0, 7) !== month) return;
       var code = String(o.物料编码 || '');
       if (!code || !isFinal(code)) return;
-      var key = code + '|' + date;
-      var g = groups[key] || (groups[key] = { code: code, day: +date.slice(8, 10), auto: [], manual: [] });
-      if (/^生产订单完工自动写入/.test(String(o.备注 || ''))) g.auto.push(o);
-      else g.manual.push(o);
-    });
-    var byCode = {}, byCodeDay = {}, ignored = 0;
-    Object.keys(groups).forEach(function (k) {
-      var g = groups[k];
-      var use = g.auto.length ? g.auto : g.manual;
-      if (g.auto.length && g.manual.length) ignored += g.manual.length;
-      var qty = 0;
-      use.forEach(function (o) { qty += num(o.产出数量); });
-      byCode[g.code] = (byCode[g.code] || 0) + qty;
-      var bag = byCodeDay[g.code] || (byCodeDay[g.code] = {});
-      bag[g.day] = (bag[g.day] || 0) + qty;
+      if (!/^生产订单完工自动写入/.test(String(o.备注 || ''))) { ignored++; return; }
+      var qty = num(o.产出数量);
+      byCode[code] = (byCode[code] || 0) + qty;
+      var day = +date.slice(8, 10);
+      var bag = byCodeDay[code] || (byCodeDay[code] = {});
+      bag[day] = (bag[day] || 0) + qty;
     });
     return { byCode: byCode, byCodeDay: byCodeDay, ignored: ignored };
   }
@@ -524,10 +516,10 @@
   function renderKpi(m) {
     var box = $('#pr-kpi');
     if (!box) return;
-    var dedupe = m.ignored > 0 ? (' · 已忽略 ' + m.ignored + ' 条手工记录') : '';
+    var dedupe = ' · 已忽略 ' + m.ignored + ' 条手工记录';
     var html = '';
     html += kpiCard('计划量（箱）', fmtNum(m.totalPlan), '本月已确认成品计划');
-    html += kpiCard('实际产出（箱）', fmtNum(m.totalActual), '按产出日期归月' + dedupe);
+    html += kpiCard('实际产出（箱）', fmtNum(m.totalActual), '仅统计生产订单完工自动写入' + dedupe);
     html += kpiCard('计划完成率', pct(m.completion), '实际产出 ÷ 计划量');
     html += kpiCard('时间进度', pct(m.timeProgress), '已过 ' + m.elapsed + ' / ' + m.dim + ' 天');
     html += kpiCard('进度差', signedPct(m.progressDiff), '完成率 − 时间进度', m.progressDiff < 0 ? 'danger' : '');
