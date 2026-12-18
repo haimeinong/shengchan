@@ -1264,15 +1264,21 @@
   function setCompleteMode(mode, o) {
     /* mode: 'edit' 只存投料调整；'complete' 含完工保存 */
     var isComplete = mode === 'complete';
+    var isDone = !!(o && o.状态 === '已完工');
     $('#sc-batch').disabled = isComplete ? false : true;
     $('#sc-date').disabled = isComplete ? false : true;
     $('#sc-qty').disabled = isComplete ? false : true;
     $('#sc-team').disabled = isComplete ? false : true;
-    $('#sc-mode-tag').textContent = isComplete ? '完工录入' : '订单编辑（投料调整）';
+    /* 已完工订单只读计划数量，避免完工后再改计划导致补货数量重复联动 */
+    $('#sc-plan').disabled = !isComplete && isDone;
+    $('#sc-mode-tag').textContent = isComplete
+      ? '完工录入'
+      : (o && o.状态 === '已完工' ? '已完工订单编辑（可删除）' : '订单编辑（投料调整）');
     $('#sched-complete-save').textContent = isComplete ? '保存完工' : '保存投料调整';
     $('#sched-complete-save').style.background = isComplete ? '' : 'var(--primary,#1d4ed8)';
-    /* 已完工订单不显示「删除」按钮（删除已完工订单需要处理产出回滚，暂不开放）；待生产订单可删 */
-    $('#sched-complete-delete').style.display = (o && o.状态 === '已完工') ? 'none' : '';
+    /* 已完工订单也允许进入编辑并删除；删除时同步回滚该订单自动写入的实际产出 */
+    $('#sched-complete-delete').style.display = '';
+    $('#sched-complete-delete').textContent = (o && o.状态 === '已完工') ? '删除已完工订单' : '删除订单';
   }
 
   function openEdit(id) {
@@ -1441,39 +1447,72 @@
       .catch(function (e) { toast('保存失败：' + (e.message || e), 'err'); });
   }
 
-  /* 删除订单（取消生产）：删订单 + 排产任务回退为建议 + 扣回计划补货数量 */
+  /* 删除订单：待生产订单取消生产；已完工订单同时回滚批次和自动写入的实际产出 */
   function deleteCompleteOrder() {
     var o = state.completeOrder;
     if (!o) return;
-    if (o.状态 !== '待生产') { toast('已完工订单不允许删除', 'err'); return; }
-    var tip = '确认删除订单 ' + (o.订单号 || '') + '？\n\n删除后将：\n· 该订单不再生产\n'
-      + '· 对应排产任务回到「建议」状态\n· 计划补货数量扣回 ' + fmtNum(o.计划数量 || 0) + ' 箱';
+    var isDone = o.状态 === '已完工';
+    var doneQty = isDone ? (+o.完工数量 || 0) : 0;
+    var tip = isDone
+      ? '确认删除已完工订单 ' + (o.订单号 || '') + '？\n\n删除后将：\n'
+        + '· 该订单及批次号一并删除\n'
+        + '· 同步删除完工时自动写入的实际产出（如有' + (doneQty ? '，完工数量 ' + fmtNum(doneQty) + ' 箱' : '') + '）\n'
+        + '· 对应排产任务回到「建议」状态\n'
+        + '· 计划补货数量回补 ' + fmtNum(o.计划数量 || 0) + ' 箱'
+      : '确认删除订单 ' + (o.订单号 || '') + '？\n\n删除后将：\n· 该订单不再生产\n'
+        + '· 对应排产任务回到「建议」状态\n· 计划补货数量扣回 ' + fmtNum(o.计划数量 || 0) + ' 箱';
     if (!window.confirm(tip)) return;
-    DB.del('prodorder', o.id)
+
+    var removedOut = 0;
+    var delOutput = Promise.resolve(0);
+    if (isDone && o.订单号) {
+      var autoRemark = '生产订单完工自动写入 ' + o.订单号;
+      delOutput = DB.deleteWhere('output', function (r) {
+        return r.物料编码 === o.物料编码 && String(r.备注 || '') === autoRemark;
+      });
+    }
+
+    delOutput
+      .then(function (n) { removedOut = n || 0; return DB.del('prodorder', o.id); })
       .then(function () {
         if (!o.已记计划补货) return;
-        return adjustReplenish(o.物料编码, -(+o.计划数量 || 0), '删除订单 ' + (o.订单号 || ''));
+        /* 待生产：撤销创建时的加量；已完工：撤销完工时的扣量，把需求补回来 */
+        var delta = isDone ? (+o.计划数量 || 0) : -(+o.计划数量 || 0);
+        return adjustReplenish(o.物料编码, delta, (isDone ? '删除已完工订单 ' : '删除订单 ') + (o.订单号 || ''));
       })
-      .then(function () { return DB.get('schedule', [o.排产日期, o.物料编码]); })
-      .then(function (row) {
-        if (!row) return;
-        row.状态 = '建议';
-        row.确认人 = '';
-        row.确认时间 = '';
-        return DB.put('schedule', row);
+      .then(function () {
+        if (!o.排产日期) return;
+        /* 同物料同排产日期还有其它订单时，不把排产任务重置为建议，避免重复需求 */
+        return DB.all('prodorder').then(function (rows) {
+          var still = (rows || []).some(function (r) {
+            return r.排产日期 === o.排产日期 && r.物料编码 === o.物料编码;
+          });
+          if (still) return;
+          return DB.get('schedule', [o.排产日期, o.物料编码]).then(function (row) {
+            if (!row) return;
+            row.状态 = '建议';
+            row.确认人 = '';
+            row.确认时间 = '';
+            return DB.put('schedule', row);
+          });
+        });
       })
       .then(syncAppData)
       .then(function () {
         return DB.log({
           操作类型: '生产订单删除',
-          详情: { 订单号: o.订单号, 物料编码: o.物料编码, 计划数量: o.计划数量, 排产日期: o.排产日期, 说明: '取消生产' }
+          详情: {
+            订单号: o.订单号, 物料编码: o.物料编码, 计划数量: o.计划数量,
+            完工数量: doneQty, 批次号: o.批次号 || '', 排产日期: o.排产日期,
+            删除产出条数: removedOut, 说明: isDone ? '删除已完工订单' : '取消生产'
+          }
         });
       })
       .then(function () { return loadAll(); })
       .then(function () {
         refresh();
         closeComplete();
-        toast('订单已删除，排产任务已恢复为建议', 'ok');
+        toast(isDone ? '已删除完工订单，批次和自动产出已同步清除' : '订单已删除，排产任务已恢复为建议', 'ok');
       })
       .catch(function (e) { toast('删除失败：' + (e.message || e), 'err'); });
   }

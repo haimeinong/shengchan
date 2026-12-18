@@ -736,7 +736,7 @@
       var op = o.状态 === '待生产'
         ? '<button class="btn btn-sm ss-order-btn" data-id="' + o.id + '">编辑</button> '
           + '<button class="btn btn-primary btn-sm ss-order-btn" data-complete="' + o.id + '">完工录入</button>'
-        : '<button class="btn btn-sm ss-order-btn" data-view="' + o.id + '">查看</button>';
+        : '<button class="btn btn-sm ss-order-btn" data-id="' + o.id + '">编辑</button>';
       return '<tr>'
         + '<td class="code">' + esc(o.订单号 || '—') + '</td>'
         + '<td>' + esc(o.排产日期 || '—') + '</td>'
@@ -1121,7 +1121,8 @@
       dateEl.disabled = false;
       if ($('#ss-o-qty')) $('#ss-o-qty').disabled = false;
     } else if (mode === 'edit') {
-      planEl.disabled = false;
+      /* 已完工订单只读计划数量，避免完工后再改计划导致补货数量重复联动 */
+      planEl.disabled = o.状态 === '已完工';
       if ($('#ss-o-qty')) $('#ss-o-qty').disabled = true;
     }
     var cancel = $('#ss-o-cancel');
@@ -1219,24 +1220,66 @@
   }
 
   function deleteOrder(o) {
-    if (o.状态 !== '待生产') { toast('已完工订单不允许删除', 'err'); return; }
-    var tip = '确认删除订单 ' + (o.订单号 || '') + '？\n\n删除后将：\n· 该订单不再生产\n'
-      + '· 对应排产任务回到「建议」状态\n· 半成品计划补货数量扣回 ' + fmtNum(o.计划数量 || 0);
+    var isDone = o.状态 === '已完工';
+    var doneQty = isDone ? (+o.完工数量 || 0) : 0;
+    var tip = isDone
+      ? '确认删除已完工订单 ' + (o.订单号 || '') + '？\n\n删除后将：\n'
+        + '· 该订单及批次号一并删除\n'
+        + '· 同步删除完工时自动写入的半成品实际产出（如有' + (doneQty ? '，完工数量 ' + fmtNum(doneQty) : '') + '）\n'
+        + '· 对应排产任务回到「建议」状态\n'
+        + '· 半成品计划补货数量回补 ' + fmtNum(o.计划数量 || 0)
+      : '确认删除订单 ' + (o.订单号 || '') + '？\n\n删除后将：\n· 该订单不再生产\n'
+        + '· 对应排产任务回到「建议」状态\n· 半成品计划补货数量扣回 ' + fmtNum(o.计划数量 || 0);
     if (!window.confirm(tip)) return;
-    DB.del('prodorder_semi', o.id)
+
+    var removedOut = 0;
+    var delOutput = Promise.resolve(0);
+    if (isDone && o.订单号) {
+      var autoRemark = '生产订单完工自动写入 ' + o.订单号;
+      delOutput = DB.deleteWhere('output_semi', function (r) {
+        return r.物料编码 === o.半成品编码 && String(r.备注 || '') === autoRemark;
+      });
+    }
+
+    delOutput
+      .then(function (n) { removedOut = n || 0; return DB.del('prodorder_semi', o.id); })
       .then(function () {
         if (!o.已记计划补货) return;
-        return adjustReplenish(o.半成品编码, -(+o.计划数量 || 0), '删除半成品订单 ' + (o.订单号 || ''));
+        /* 待生产：撤销创建时的加量；已完工：撤销完工时的扣量，把需求补回来 */
+        var delta = isDone ? (+o.计划数量 || 0) : -(+o.计划数量 || 0);
+        return adjustReplenish(o.半成品编码, delta, (isDone ? '删除已完工半成品订单 ' : '删除半成品订单 ') + (o.订单号 || ''));
       })
-      .then(function () { return DB.get('schedule_semi', [o.排产日期, o.半成品编码]); })
-      .then(function (row) {
-        if (!row) return;
-        row.状态 = '建议'; row.确认人 = ''; row.确认时间 = '';
-        return DB.put('schedule_semi', row);
+      .then(function () {
+        if (!o.排产日期) return;
+        /* 同半成品同排产日期还有其它订单时，不重置排产任务，避免重复需求 */
+        return DB.all('prodorder_semi').then(function (rows) {
+          var still = (rows || []).some(function (r) {
+            return r.排产日期 === o.排产日期 && r.半成品编码 === o.半成品编码;
+          });
+          if (still) return;
+          return DB.get('schedule_semi', [o.排产日期, o.半成品编码]).then(function (row) {
+            if (!row) return;
+            row.状态 = '建议'; row.确认人 = ''; row.确认时间 = '';
+            return DB.put('schedule_semi', row);
+          });
+        });
       })
-      .then(function () { return DB.log({ 操作类型: '半成品订单删除', 详情: { 订单号: o.订单号, 半成品编码: o.半成品编码 } }); })
+      .then(function () {
+        return DB.log({
+          操作类型: '半成品订单删除',
+          详情: {
+            订单号: o.订单号, 半成品编码: o.半成品编码, 计划数量: o.计划数量,
+            完工数量: doneQty, 批次号: o.批次号 || '', 排产日期: o.排产日期,
+            删除产出条数: removedOut, 说明: isDone ? '删除已完工订单' : '取消生产'
+          }
+        });
+      })
       .then(function () { return loadAll(); })
-      .then(function () { refresh(); $('#modal-mask').hidden = true; toast('订单已删除，排产任务恢复为建议', 'ok'); })
+      .then(function () {
+        refresh();
+        $('#modal-mask').hidden = true;
+        toast(isDone ? '已删除完工订单，批次和自动产出已同步清除' : '订单已删除，排产任务恢复为建议', 'ok');
+      })
       .catch(function (e) { toast('删除失败：' + (e.message || e), 'err'); });
   }
 
