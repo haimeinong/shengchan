@@ -1110,7 +1110,7 @@
                 <label>包装形式 <select id="pr-pack"><option value="">全部包装</option></select></label>
                 <button class="btn btn-sm" id="pr-reset">重置筛选</button>
               </div>
-              <div class="sched-tip">实际产出按「产出日期」归月；同物料同日若存在「生产订单完工自动写入」记录，则忽略同日手工录入并单独计数。提前备货计入本月会抬高当月完成率，分析时请结合进度节奏判断。</div>
+              <div class="sched-tip">实际产出按「产出日期」归月，仅统计「生产订单完工自动写入」记录；手工录入用于产能推算，不纳入产出合计，并单独计数供反向验证。提前备货计入本月会抬高当月完成率，分析时请结合进度节奏判断。</div>
             </div>
           </div>
 
@@ -1175,7 +1175,7 @@
               </div>
             </div>
             <div class="panel-foot">
-              口径说明：① 实际产出按「产出日期」归月，提前备货计入本月会抬高完成率；② 同物料同日存在「生产订单完工自动写入」记录时，忽略同日手工录入；
+              口径说明：① 实际产出按「产出日期」归月，提前备货计入本月会抬高完成率；② 实际产出仅统计「生产订单完工自动写入」记录，手工录入不纳入产出合计，仅单独计数供反向验证；
               ③ 计划量按工艺形态映射的默认产线/工段归集到设备组，不做产能占比分摊，映射不到的单列「未匹配设备组」；
               ④ 产能受限 = 剩余量 × 单件工时 ＞ 设备组本月剩余天数 × 8 小时；⑤ 停用物料仍纳入统计并标记。
             </div>
@@ -1423,6 +1423,7 @@
         <label>子分类(包装形态)<input type="text" id="me-子分类(包装形态)" maxlength="40" placeholder="分组字段"></label>
         <label>规格型号<input type="text" id="me-规格型号" maxlength="60"></label>
         <label>箱规<input type="text" id="me-箱规" maxlength="20"></label>
+        <label>单位换算比<input type="text" id="me-单位换算比" maxlength="20" placeholder="如 40，表示 1箱=40包/瓶"></label>
         <label>库存属性<select id="me-库存属性"><option value="">未填</option><option>成品</option><option>半成品</option></select></label>
         <label>产品形态<select id="me-产品形态"><option value="">未填</option><option>粉料</option><option>块料</option><option>酱料</option><option>原始香辛料</option></select></label>
         <label>包装形式<input type="text" id="me-包装形式" maxlength="40" placeholder="如 玻璃瓶装"></label>
@@ -1497,7 +1498,7 @@
 
 <script src="assets/lib/xlsx.full.min.js?v=20261014a"></script>
 <script src="assets/js/db.js?v=20261204a"></script>
-<script src="assets/js/import.js?v=20261014a"></script>
+<script src="assets/js/import.js?v=20261218a"></script>
 <script src="assets/js/backup.js?v=20261014a"></script>
 <script src="assets/js/capacity.js?v=20261204d"></script>
 <script src="assets/js/replenish.js?v=20261202a"></script>
@@ -1506,8 +1507,8 @@
 <script src="assets/js/schedule.js?v=20261202a"></script>
 <script src="assets/js/schedule-semi.js?v=20261204b"></script>
 <script src="assets/js/schedule-sim.js?v=20261204a"></script>
-<script src="assets/js/plan-review.js?v=20261212a"></script>
-<script src="assets/js/app.js?v=20261202b"></script>
+<script src="assets/js/plan-review.js?v=20261215a"></script>
+<script src="assets/js/app.js?v=20261218a"></script>
 <script>
 /* 版本自检：页面与脚本版本不一致时给出明确提示（常见于 JS 未上传或浏览器缓存旧脚本） */
 window.addEventListener('load', function () {
