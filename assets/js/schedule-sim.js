@@ -309,10 +309,6 @@
     rows.forEach(function (s) { if (s.日期 >= ym + '-01' && s.日期 <= ym + '-31') hit = s; });
     return hit ? (+hit['入库数量'] || 0) : 0;
   }
-  function latestSemiStock(code) {
-    var list = state.semiSnaps[code] || [];
-    return list.length ? (+list[list.length - 1].数量 || 0) : 0;
-  }
   function unitSemi(code) {
     var m = state.matMap[code] || {};
     return String(m.主单位 || '').trim() || '公斤';
@@ -375,7 +371,7 @@
   /* 口径一：月计划剩余 */
   function itemsFromPlan() {
     var months = planMonths();
-    var fin = [], semiMap = {}, missing = [];
+    var fin = [], missing = [];
 
     months.forEach(function (ym) {
       Object.keys(state.planMap).forEach(function (k) {
@@ -400,42 +396,62 @@
       });
     });
 
-    /* 半成品：Σ(成品计划剩余 × 单耗) − 半成品库存 − 半成品在途 */
+    /* 半成品：BOM 多级展开（成品 → 半成品 → 半成品…） − 半成品库存 − 半成品在途 */
     var pending = {};
     state.semiOrders.forEach(function (o) {
       pending[o.半成品编码] = (pending[o.半成品编码] || 0) + (+o.计划数量 || 0);
     });
-    state.boms.forEach(function (l) {
-      var use = +l.单耗;
-      if (!(use > 0)) return;
-      var needQty = 0, lastYm = '';
-      months.forEach(function (ym) {
-        var p = state.planMap[ym + '|' + l.成品编码];
-        if (!p || p.状态 !== '已确认') return;
-        var remain = Math.max(0, (+p.计划数量 || 0) - monthInQty(l.成品编码, ym));
+
+    var roots = [], rootSeen = {}, deadlineOf = {};
+    months.forEach(function (ym) {
+      Object.keys(state.planMap).forEach(function (k) {
+        var p = state.planMap[k];
+        if (!p || p.状态 !== '已确认' || String(p.月份) !== ym) return;
+        var m = state.matMap[p.物料编码] || {};
+        if (m.库存属性 === '半成品') return;
+        var remain = Math.max(0, (+p.计划数量 || 0) - monthInQty(p.物料编码, ym));
         if (remain <= 0) return;
-        needQty += remain * use;
-        lastYm = ym;
+        var r = rootSeen[p.物料编码];
+        if (!r) { r = rootSeen[p.物料编码] = { code: p.物料编码, qty: 0, base: 0, type: '成品' }; roots.push(r); }
+        r.qty += remain; r.base = r.qty;
+        if (!deadlineOf[p.物料编码] || monthEnd(ym) > deadlineOf[p.物料编码]) deadlineOf[p.物料编码] = monthEnd(ym);
       });
-      if (needQty <= 0) return;
-      var s = semiMap[l.半成品编码] = semiMap[l.半成品编码] || {
-        code: l.半成品编码, need: 0, deadline: ''
-      };
-      s.need += needQty;
-      if (lastYm && monthEnd(lastYm) > s.deadline) s.deadline = monthEnd(lastYm);
     });
+
+    var stock = {};
+    Object.keys(state.semiSnaps).forEach(function (c) {
+      var list = state.semiSnaps[c] || [];
+      var last = list[list.length - 1];
+      if (last) stock[c] = +last.数量 || 0;
+    });
+
+    var simRes = (typeof BomTree !== 'undefined' && BomTree.explode) ? BomTree.explode({
+      links: BomTree.activeOnly(state.boms),
+      roots: roots,
+      stock: stock,
+      pending: pending,
+      isSemi: function (c) { return !!state.matMap[c] && state.matMap[c].库存属性 === '半成品'; }
+    }) : { list: [] };
+
     var semi = [];
-    Object.keys(semiMap).forEach(function (code) {
-      var s = semiMap[code];
-      var gap = round2(s.need - latestSemiStock(code) - (pending[code] || 0));
-      if (gap <= 0) return;
+    (simRes.list || []).forEach(function (it) {
+      /* 交期取各父项交期的最大值（父项不在表内时退回覆盖期末月） */
+      var dl = '';
+      it.sources.forEach(function (s) {
+        var pd = deadlineOf[s.code];
+        if (pd && pd > dl) dl = pd;
+      });
+      if (!dl && months.length) dl = monthEnd(months[months.length - 1]);
+      deadlineOf[it.code] = dl;
+      if (!(it.gap > 0)) return;
+      var code = it.code;
       var lab = laborSemiOf(code);
       semi.push(makeItem({
         code: code, name: (state.matMap[code] || {}).物料名称 || '', category: categoryOf(code),
-        qty: gap, unit: unitSemi(code),
+        qty: it.gap, unit: unitSemi(code),
         unitHours: lab.unitHours, setupHours: lab.setupHours,
         line: lab.line, sectionCode: lab.sectionCode, sectionName: lab.sectionName,
-        deviceGroup: lab.deviceGroup, deadline: s.deadline,
+        deviceGroup: lab.deviceGroup, deadline: dl,
         source: '月计划反推', missing: lab.missing
       }));
     });

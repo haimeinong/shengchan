@@ -518,9 +518,9 @@
   }
 
   var BOM_ALIASES = {
-    半成品编码: ['半成品编码', '半成品料号', '半成品物料编码', '子件编码', '半成品'],
-    成品编码: ['成品编码', '成品料号', '成品物料编码', '父件编码', '成品'],
-    单耗: ['单耗', '单耗(公斤/箱)', '单耗（公斤/箱）', '用量', '耗用量', '每箱耗用量', '公斤/箱'],
+    半成品编码: ['半成品编码', '半成品料号', '半成品物料编码', '子件编码', '子件料号', '子件物料编码', '子项编码', '子件', '子项', '半成品'],
+    成品编码: ['成品编码', '成品料号', '成品物料编码', '父件编码', '父件料号', '父项编码', '父项料号', '父项', '父件', '成品'],
+    单耗: ['单耗', '单耗(公斤/箱)', '单耗（公斤/箱）', '单耗(子件单位/父项单位)', '单耗（子件单位/父项单位）', '单耗(按父项单位)', '单耗（按父项单位）', '用量', '耗用量', '每箱耗用量', '公斤/箱'],
     状态: ['确认状态', '确认结果', '状态']
   };
 
@@ -553,14 +553,16 @@
         if (hitS && hitF) { located = { headerRow: hr, colMap: cm }; break; }
       }
       if (!located) {
-        var e = new Error('未识别到表头：需包含"半成品编码"与"成品编码"列');
+        var e = new Error('未识别到表头：需包含"子件编码（半成品编码）"与"父项编码（成品编码）"列');
         e.code = 'BAD_HEADER';
         throw e;
       }
       var colMap = located.colMap;
       function cv(row, f) { var i = colMap[f]; return i === undefined ? '' : (row[i] == null ? '' : String(row[i]).trim()); }
 
-      return DB.all('material').then(function (mats) {
+      return Promise.all([DB.all('material'), DB.all('bom')]).then(function (res2) {
+        var mats = res2[0] || [];
+        var liveLinks = (res2[1] || []).slice();   /* 循环校验用：含本次已导入的行 */
         var exist = {};
         mats.forEach(function (m) { exist[m.物料编码] = m; });
         var chain = Promise.resolve();
@@ -571,7 +573,17 @@
             if (!sc || !fc) return;
             chain = chain.then(function () {
               report.总数++;
-              if (!exist[sc]) { report.跳过.push({ 行号: line, 编码: sc, 原因: '半成品编码不在物料档案' }); return; }
+              if (!exist[sc]) { report.跳过.push({ 行号: line, 编码: sc, 原因: '子件编码不在物料档案' }); return; }
+              if (exist[sc].库存属性 && exist[sc].库存属性 !== '半成品') {
+                report.跳过.push({ 行号: line, 编码: sc, 原因: '子件必须是半成品（当前库存属性：' + exist[sc].库存属性 + '）' }); return;
+              }
+              if (sc === fc) { report.跳过.push({ 行号: line, 编码: sc, 原因: '父项与子件相同，已忽略' }); return; }
+              if (exist[fc] && exist[fc].库存属性 && exist[fc].库存属性 !== '成品' && exist[fc].库存属性 !== '半成品') {
+                report.跳过.push({ 行号: line, 编码: fc, 原因: '父项必须是成品或半成品（当前库存属性：' + exist[fc].库存属性 + '）' }); return;
+              }
+              if (typeof BomTree !== 'undefined' && BomTree.wouldCreateCycle(liveLinks, fc, sc)) {
+                report.跳过.push({ 行号: line, 编码: sc + '→' + fc, 原因: '该关联会形成循环，已忽略' }); return;
+              }
               return DB.get('bom', [fc, sc]).then(function (old) {
                 if (old && old.状态 === '已锁定') { report.跳过.push({ 行号: line, 编码: sc + '→' + fc, 原因: '已锁定，未覆盖' }); return; }
                 var useRaw = cv(row, '单耗');
@@ -581,8 +593,9 @@
                 if (useRaw !== '') rec.单耗 = isNaN(useNum) ? '' : useNum;
                 rec.状态 = status;
                 rec.更新时间 = nowStr();
-                if (!exist[fc]) report.警告.push({ 行号: line, 编码: fc, 原因: '成品编码不在档案，请核对' });
+                if (!exist[fc]) report.警告.push({ 行号: line, 编码: fc, 原因: '父项编码不在档案，请核对' });
                 if (old) report.更新++; else report.新增++;
+                liveLinks.push(rec);
                 return DB.put('bom', rec);
               });
             });

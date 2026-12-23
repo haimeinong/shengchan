@@ -44,7 +44,7 @@
     semiStockDate: '',   // 最新半成品快照日期
     finStockByCode: {},  // 成品编码 → 按日期升序的快照数组
     plans: {},           // 成品编码 → 选中月计划记录
-    linksByFin: {},      // 成品编码 → 已确认/已锁定的对应关系数组
+    links: [],           // 已确认/已锁定的对应关系（归一化：parent/child/use）
     month: curMonth(),   // 选中月份 YYYY-MM
     basis: 'net',        // net=扣除已入库 / plan=按计划全额
     keyword: '',
@@ -84,11 +84,9 @@
       plans.forEach(function (p) { if (p.月份 === state.month) state.plans[p.物料编码] = p; });
 
       /* 对应关系：仅「已确认/已锁定」参与计算 */
-      state.linksByFin = {};
-      boms.forEach(function (l) {
-        if (l.状态 !== '已确认' && l.状态 !== '已锁定') return;
-        (state.linksByFin[l.成品编码] = state.linksByFin[l.成品编码] || []).push(l);
-      });
+      state.links = (typeof BomTree !== 'undefined' && BomTree.activeOnly)
+        ? BomTree.activeOnly(boms)
+        : [];
 
       state.expanded = {};
     });
@@ -104,7 +102,7 @@
     return hit ? (+hit[field] || 0) : null;
   }
 
-  /* ---------------- 计算：按半成品汇总 + 成品来源明细 ---------------- */
+  /* ---------------- 计算：BOM 多级展开 + 父项来源明细 ---------------- */
   function compute() {
     /* 已确认且填有计划数量的生产计划 */
     var confirmedCodes = {};
@@ -113,66 +111,86 @@
       if (p && p.状态 === '已确认' && p.计划数量 !== '' && p.计划数量 != null) confirmedCodes[c] = p;
     });
 
-    /* 反查：半成品 → 该半成品可制作的所有成品（仅已确认/已锁定对应关系） */
-    var linksBySemi = {};
-    Object.keys(state.linksByFin).forEach(function (fc) {
-      state.linksByFin[fc].forEach(function (l) {
-        (linksBySemi[l.半成品编码] = linksBySemi[l.半成品编码] || []).push(l);
+    /* 顶层需求：成品待产数量（或计划全额） */
+    var roots = [], rootInfo = {};
+    Object.keys(confirmedCodes).forEach(function (code) {
+      var planQty = +confirmedCodes[code].计划数量 || 0;
+      if (planQty <= 0) return;
+      var inQty = monthQty(code, state.month, '入库数量');
+      var remain = state.basis === 'plan' ? planQty : Math.max(0, planQty - (inQty == null ? 0 : inQty));
+      var mat = state.finByCode[code] || {};
+      rootInfo[code] = { planned: true, planQty: planQty, inQty: inQty, remain: remain };
+      roots.push({
+        code: code, qty: remain, base: remain,
+        planQty: planQty, inQty: inQty, planned: true, type: '成品',
+        name: mat.物料名称 || ''
       });
     });
 
-    var semiMap = {};   // 半成品编码 → 汇总项（sources 含该半成品能制作的全部成品）
-    Object.keys(linksBySemi).forEach(function (sc) {
-      var sm = state.semiByCode[sc] || {};
-      var st = state.semiStock[sc];
-      var item = {
-        code: sc,
+    /* 半成品库存：最新快照 */
+    var stock = {};
+    Object.keys(state.semiStock).forEach(function (c) { stock[c] = +state.semiStock[c].数量 || 0; });
+
+    var res = (typeof BomTree !== 'undefined' && BomTree.explode)
+      ? BomTree.explode({
+          links: state.links,
+          roots: roots,
+          stock: stock,
+          isSemi: function (c) { return !!state.semiByCode[c]; },
+          nameOf: function (c) { return ((state.semiByCode[c] || state.finByCode[c] || {}).物料名称) || ''; }
+        })
+      : { items: {}, list: [] };
+
+    /* 反查：半成品 ← 全部已确认/已锁定父项（用于补齐本期无需求的来源） */
+    var linksByChild = {};
+    state.links.forEach(function (l) {
+      (linksByChild[l.child] = linksByChild[l.child] || []).push(l);
+    });
+
+    var rows = [];
+    (res.list || []).forEach(function (it) {
+      if (!(it.gross > 0)) return;
+      var sm = state.semiByCode[it.code] || {};
+      var st = state.semiStock[it.code];
+      var sources = it.sources.map(function (s) {
+        return {
+          code: s.code, name: s.name || '', type: s.type || '',
+          base: s.base, use: s.use, qty: s.qty,
+          planned: s.planned, planQty: s.planQty, inQty: s.inQty,
+          missing: s.missing
+        };
+      });
+      var have = {};
+      sources.forEach(function (s) { have[s.code] = true; });
+      (linksByChild[it.code] || []).forEach(function (l) {
+        if (have[l.parent]) return;
+        var pm = state.semiByCode[l.parent] || state.finByCode[l.parent] || {};
+        var ri = rootInfo[l.parent];
+        sources.push({
+          code: l.parent,
+          name: pm.物料名称 || '',
+          type: state.semiByCode[l.parent] ? '半成品' : '成品',
+          base: 0, use: l.use, qty: 0,
+          planned: !!ri, planQty: ri ? ri.planQty : null,
+          inQty: ri ? ri.inQty : null,
+          missing: l.use == null
+        });
+      });
+      var row = {
+        code: it.code,
         name: sm.物料名称 || (st && st.物料名称) || '',
         unit: sm.主单位 || (st && st.单位) || '公斤',
         inv: st ? (+st.数量 || 0) : null,
         hasStock: !!st,
-        demand: 0,
-        absentUse: 0,     // 单耗待补充的已确认计划数
-        plannedCount: 0,  // 已确认计划的成品数
-        sources: []
+        demand: it.gross,
+        gap: it.need,
+        absentUse: it.missingUse || 0,
+        level: it.level || 1,
+        cycle: !!it.cycle,
+        sources: sources
       };
-      linksBySemi[sc].forEach(function (l) {
-        var code = l.成品编码;
-        var p = confirmedCodes[code];
-        var planned = !!p;
-        var planQty = planned ? (+p.计划数量 || 0) : null;
-        var inQty = monthQty(code, state.month, '入库数量');
-        var remain = planned
-          ? (state.basis === 'plan' ? planQty : Math.max(0, planQty - (inQty == null ? 0 : inQty)))
-          : 0;
-        var use = (l.单耗 === '' || l.单耗 == null || isNaN(+l.单耗)) ? null : +l.单耗;
-        var demand = (use != null && remain > 0) ? remain * use : 0;
-        if (planned) {
-          item.plannedCount++;
-          if (use == null) item.absentUse++;
-        }
-        item.demand += demand;
-        item.sources.push({
-          fin: state.finByCode[code] || {},
-          code: code,
-          planned: planned,
-          planQty: planQty,
-          inQty: inQty,
-          remain: remain,
-          use: use,
-          demand: demand
-        });
-      });
-      semiMap[sc] = item;
-    });
-
-    /* 主行仅保留「存在已确认计划来源」的半成品 */
-    var rows = Object.keys(semiMap).map(function (sc) { return semiMap[sc]; })
-      .filter(function (it) { return it.plannedCount > 0; });
-    rows.forEach(function (it) {
-      var gap = it.demand - (it.hasStock ? it.inv : 0);
-      it.gap = gap > 0 ? gap : 0;
-      it.status = statusOf(it);
+      row.status = statusOf(row);
+      rows.push(row);
     });
 
     /* 排序：库存不足的排前，其次缺口/需求量降序 */
@@ -186,18 +204,19 @@
     });
 
     /* 已确认计划但尚未维护任何已确认/已锁定对应关系的成品（用于日常补充） */
+    function hasChild(code) {
+      return state.links.some(function (l) { return l.parent === code; });
+    }
     var missing = [];
     Object.keys(confirmedCodes).forEach(function (code) {
       var q = +confirmedCodes[code].计划数量 || 0;
       if (q <= 0) return;
-      if (state.linksByFin[code] && state.linksByFin[code].length) return;
+      if (hasChild(code)) return;
       missing.push({ code: code, mat: state.finByCode[code] || {}, planQty: q });
     });
     missing.sort(function (a, b) { return b.planQty - a.planQty; });
 
-    var finCount = Object.keys(confirmedCodes).filter(function (c) {
-      return state.linksByFin[c] && state.linksByFin[c].length;
-    }).length;
+    var finCount = Object.keys(confirmedCodes).filter(hasChild).length;
 
     return { rows: rows, finCount: finCount, missing: missing };
   }
@@ -228,7 +247,7 @@
     if (!kw) return rows;
     return rows.filter(function (r) {
       var hay = [r.code, r.name].concat(r.sources.map(function (s) {
-        return s.code + ' ' + (s.fin.物料名称 || '');
+        return s.code + ' ' + (s.name || '');
       })).join(' ').toLowerCase();
       return hay.indexOf(kw) >= 0;
     });
@@ -236,23 +255,29 @@
 
   function sourceTable(sources) {
     var rows = sources.slice().sort(function (a, b) {
-      if (a.demand !== b.demand) return b.demand - a.demand;
-      return (b.planQty || 0) - (a.planQty || 0);
+      if (b.qty !== a.qty) return b.qty - a.qty;
+      return (b.base || 0) - (a.base || 0);
     });
     return '<div class="table-wrap" style="margin-top:8px"><table class="grid">'
-      + '<thead><tr><th>成品编码</th><th>成品名称</th><th>产品系列</th>'
-      + '<th class="num">计划数量(箱)</th><th class="num">实际入库(箱)</th><th class="num">待产数量(箱)</th>'
-      + '<th class="num">单耗(公斤/箱)</th><th class="num">需求量</th></tr></thead>'
+      + '<thead><tr><th>类型</th><th>父项编码</th><th>父项名称</th>'
+      + '<th class="num">父项基数</th><th class="num">单耗</th><th class="num">需求量</th><th>说明</th></tr></thead>'
       + '<tbody>' + rows.map(function (s) {
+          var note;
+          if (s.type === '半成品') {
+            note = '父项需求 ' + fmtNum(s.base) + '（已扣父项库存后向下展开）';
+          } else if (s.planned) {
+            note = '计划 ' + fmtNum(s.planQty) + ' · 已入库 ' + (s.inQty == null ? '—' : fmtNum(s.inQty)) + ' · 待产 ' + fmtNum(s.base);
+          } else {
+            note = '本期无已确认计划';
+          }
           return '<tr>'
+            + '<td><span class="tag ' + (s.type === '半成品' ? 'tag-blue' : 'tag-gray') + '">' + esc(s.type || '成品') + '</span></td>'
             + '<td class="code">' + esc(s.code) + '</td>'
-            + '<td>' + esc(s.fin.物料名称 || '') + '</td>'
-            + '<td>' + esc(s.fin.产品系列 || '') + '</td>'
-            + '<td class="num">' + (s.planned ? fmtNum(s.planQty) : '<span class="muted">未计划</span>') + '</td>'
-            + '<td class="num">' + (s.planned ? fmtNum(s.inQty) : '—') + '</td>'
-            + '<td class="num">' + (s.planned ? fmtNum(s.remain) : '—') + '</td>'
+            + '<td>' + esc(s.name || '') + '</td>'
+            + '<td class="num">' + (s.base > 0 ? fmtNum(s.base) : '—') + '</td>'
             + '<td class="num">' + (s.use == null ? '<span class="muted">待补充</span>' : fmtNum(s.use)) + '</td>'
-            + '<td class="num">' + ((s.use == null || !s.planned) ? '—' : fmtNum(s.demand)) + '</td>'
+            + '<td class="num">' + (s.use == null ? '—' : fmtNum(s.qty)) + '</td>'
+            + '<td class="muted">' + esc(note) + '</td>'
             + '</tr>';
         }).join('') + '</tbody></table></div>';
   }
@@ -267,14 +292,14 @@
     rows.forEach(function (r) {
       var open = !!state.expanded[r.code];
       var gapCls = r.gap > 0 ? ' num-red' : '';
-      /* 默认只显示「已确认计划且计划数量 > 0」的成品来源；按钮开启后显示该半成品能制作的全部成品 */
+      /* 默认只显示本期有需求的父项；按钮开启后显示该半成品的全部关联父项 */
       var srcShow = state.showZeroSources
         ? r.sources
-        : r.sources.filter(function (s) { return s.planned && s.planQty > 0; });
+        : r.sources.filter(function (s) { return s.base > 0; });
       var hidden = r.sources.length - srcShow.length;
       html += '<tr data-code="' + esc(r.code) + '" class="' + (r.status.cls === 'urgent' ? 'sd-row-short' : '') + '">'
         + '<td class="code">' + esc(r.code) + '</td>'
-        + '<td>' + esc(r.name || '') + '</td>'
+        + '<td>' + esc(r.name || '') + (r.cycle ? ' <span class="tag tag-red">BOM循环</span>' : '') + '</td>'
         + '<td>' + esc(r.unit) + '</td>'
         + '<td class="num">' + (r.hasStock ? fmtNum(r.inv) : '—') + '</td>'
         + '<td class="num">' + fmtNum(r.demand) + '</td>'
@@ -288,11 +313,11 @@
         + '</tr>';
       if (open) {
         html += '<tr class="plan-detail-row"><td colspan="9"><div class="plan-detail">'
-          + '<div class="plan-detail-left" style="flex:1 1 100%"><b>成品来源（' + srcShow.length + ' / ' + r.sources.length + '）</b>'
+          + '<div class="plan-detail-left" style="flex:1 1 100%"><b>需求来源（' + srcShow.length + ' / ' + r.sources.length + '）</b>'
           + (r.absentUse ? '<span class="muted"> · ' + r.absentUse + ' 条单耗待补充，未计入需求量</span>' : '')
           + (srcShow.length
               ? sourceTable(srcShow)
-              : '<div class="muted" style="margin-top:8px">该半成品当前没有「计划数量&gt;0」的成品，可点击上方「显示计划为0的成品」查看全部可制作成品。</div>')
+              : '<div class="muted" style="margin-top:8px">该半成品本期没有需求来源，可点击上方「显示无需求的父项」查看全部关联父项。</div>')
           + '</div></div></td></tr>';
       }
     });
@@ -343,34 +368,36 @@
     var rows = filterRows(r.rows);
     if (!rows.length) { toast('当前筛选条件下没有可导出的数据', 'warn'); return; }
 
-    var summaryCols = ['半成品编码', '半成品名称', '单位', '当前库存', '合计需求量', '缺口', '状态', '关联成品数'];
+    var summaryCols = ['半成品编码', '半成品名称', '单位', 'BOM层级', '当前库存', '合计需求量', '缺口', '状态', '关联来源数'];
     var summary = rows.map(function (x) {
       return {
         半成品编码: x.code,
         半成品名称: x.name || '',
         单位: x.unit,
+        BOM层级: x.level,
         当前库存: x.hasStock ? x.inv : '',
         合计需求量: Math.round(x.demand * 100) / 100,
         缺口: x.gap > 0 ? Math.round(x.gap * 100) / 100 : '',
-        状态: x.status.txt,
-        关联成品数: x.sources.length
+        状态: x.cycle ? 'BOM循环' : x.status.txt,
+        关联来源数: x.sources.length
       };
     });
-    var detailCols = ['半成品编码', '半成品名称', '成品编码', '成品名称', '产品系列', '计划数量(箱)', '实际入库(箱)', '待产数量(箱)', '单耗(公斤/箱)', '需求量'];
+    var detailCols = ['半成品编码', '半成品名称', '父项类型', '父项编码', '父项名称', '父项基数', '单耗', '需求量', '说明'];
     var detail = [];
     rows.forEach(function (x) {
-      x.sources.slice().sort(function (a, b) { return b.demand - a.demand; }).forEach(function (s) {
+      x.sources.slice().sort(function (a, b) { return b.qty - a.qty; }).forEach(function (s) {
         detail.push({
           半成品编码: x.code,
           半成品名称: x.name || '',
-          成品编码: s.code,
-          成品名称: s.fin.物料名称 || '',
-          产品系列: s.fin.产品系列 || '',
-          '计划数量(箱)': s.planQty,
-          '实际入库(箱)': s.inQty == null ? '' : s.inQty,
-          '待产数量(箱)': s.remain,
-          '单耗(公斤/箱)': s.use == null ? '' : s.use,
-          需求量: s.use == null ? '' : Math.round(s.demand * 100) / 100
+          父项类型: s.type || '成品',
+          父项编码: s.code,
+          父项名称: s.name || '',
+          父项基数: s.base,
+          单耗: s.use == null ? '' : s.use,
+          需求量: s.use == null ? '' : Math.round(s.qty * 100) / 100,
+          说明: s.type === '半成品'
+            ? ('父项需求 ' + s.base + '（已扣父项库存后展开）')
+            : (s.planned ? ('计划 ' + s.planQty + ' · 已入库 ' + (s.inQty == null ? 0 : s.inQty) + ' · 待产 ' + s.base) : '本期无已确认计划')
         });
       });
     });
@@ -378,11 +405,11 @@
     try {
       var wb = XLSX.utils.book_new();
       var ws1 = XLSX.utils.json_to_sheet(summary, { header: summaryCols });
-      ws1['!cols'] = [{ wch: 16 }, { wch: 22 }, { wch: 8 }, { wch: 11 }, { wch: 12 }, { wch: 10 }, { wch: 11 }, { wch: 11 }];
+      ws1['!cols'] = [{ wch: 16 }, { wch: 22 }, { wch: 8 }, { wch: 9 }, { wch: 11 }, { wch: 12 }, { wch: 10 }, { wch: 11 }, { wch: 11 }];
       XLSX.utils.book_append_sheet(wb, ws1, '半成品需求汇总');
       var ws2 = XLSX.utils.json_to_sheet(detail, { header: detailCols });
-      ws2['!cols'] = [{ wch: 16 }, { wch: 20 }, { wch: 16 }, { wch: 24 }, { wch: 16 }, { wch: 12 }, { wch: 12 }, { wch: 12 }, { wch: 13 }, { wch: 11 }];
-      XLSX.utils.book_append_sheet(wb, ws2, '成品来源明细');
+      ws2['!cols'] = [{ wch: 16 }, { wch: 20 }, { wch: 10 }, { wch: 16 }, { wch: 24 }, { wch: 12 }, { wch: 12 }, { wch: 11 }, { wch: 34 }];
+      XLSX.utils.book_append_sheet(wb, ws2, '父项来源明细');
       var out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
       var name = '半成品需求参考_' + state.month + '.xlsx';
       saveBlob(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name);
@@ -421,11 +448,11 @@
       });
     });
 
-    /* 显示/隐藏「计划数量=0」的成品来源 */
+    /* 显示/隐藏「本期无需求」的父项来源 */
     var zeroBtn = $('#sd-toggle-zero');
     function syncZeroBtn() {
       if (!zeroBtn) return;
-      zeroBtn.textContent = state.showZeroSources ? '仅显示有计划的成品' : '显示计划为0的成品';
+      zeroBtn.textContent = state.showZeroSources ? '仅显示有需求的父项' : '显示无需求的父项';
       zeroBtn.classList.toggle('btn-primary', state.showZeroSources);
     }
     syncZeroBtn();

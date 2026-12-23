@@ -656,11 +656,13 @@
     var multi = rows.filter(function (r) { return r.links.length > 1; }).length;
     $('#semi-stat').textContent = '当前筛选 ' + rows.length + ' 条 | 已定案 ' + decided + ' 条 | 一对多 ' + multi + ' 条' + (snap.latest ? '（库存取 ' + snap.latest + ' 半成品快照）' : '（暂无半成品快照）');
 
-    /* 成品候选 datalist */
-    var dl = $('#finish-list');
+    /* 父项候选 datalist：成品与半成品均可（加工型半成品的父项可能是另一半成品） */
+    var dl = $('#parent-list');
     if (dl) {
-      dl.innerHTML = state.materials.filter(function (m) { return m.库存属性 === '成品' && !matIsOff(m); }).map(function (m) {
-        return '<option value="' + esc(m.物料编码) + '">' + esc(m.物料名称) + '</option>';
+      dl.innerHTML = state.materials.filter(function (m) {
+        return (m.库存属性 === '成品' || m.库存属性 === '半成品') && !matIsOff(m);
+      }).map(function (m) {
+        return '<option value="' + esc(m.物料编码) + '">' + esc(m.物料名称) + '（' + (m.库存属性 === '半成品' ? '半成品' : '成品') + '）</option>';
       }).join('');
     }
 
@@ -692,26 +694,29 @@
       var linkRows;
       if (r.links.length === 0) {
         linkRows = '<tr>' + headCells
-          + '<td class="muted">未关联任何成品</td><td class="num">—</td>'
+          + '<td class="muted">未关联任何父项（成品或半成品）</td><td class="num">—</td>'
           + '<td><select disabled><option>待确认</option></select></td><td></td>'
           + '<td><button class="btn btn-sm semi-bom-add" data-s="' + esc(code) + '">＋ 添加关联</button></td></tr>';
       } else {
         linkRows = r.links.map(function (l) {
-          var fm = state.matMap[l.成品编码];
-          var finishCell = '<div class="finish-cell"><span class="code">' + esc(l.成品编码) + '</span>'
-            + (fm ? '<span class="finish-name">' + esc(fm.物料名称) + '</span>'
+          var pm = state.matMap[l.成品编码];
+          var pType = (pm && pm.库存属性 === '半成品') ? '半成品' : '成品';
+          var parentCell = '<div class="finish-cell"><span class="tag ' + (pType === '半成品' ? 'tag-blue' : 'tag-gray') + '">' + pType + '</span>'
+            + '<span class="code">' + esc(l.成品编码) + '</span>'
+            + (pm ? '<span class="finish-name">' + esc(pm.物料名称) + '</span>'
                    : '<span class="finish-missing">（编码不在档案，请核对）</span>') + '</div>';
           var score = (l.匹配度 === null || l.匹配度 === undefined || l.匹配度 === '')
             ? '—' : '<span class="' + matchClass(l.匹配度) + '">' + l.匹配度 + '%</span>';
+          var usePh = pType === '半成品' ? '子件单位/父项单位' : '公斤/箱';
           var useCtrl = l.状态 === '已锁定'
             ? '<input type="number" step="0.0001" class="semi-bom-use" value="' + esc(l.单耗) + '" disabled style="width:92px;text-align:right">'
-            : '<input type="number" step="0.0001" class="semi-bom-use" data-s="' + esc(l.半成品编码) + '" data-f="' + esc(l.成品编码) + '" value="' + esc(l.单耗) + '" placeholder="公斤/箱" style="width:92px;text-align:right">';
+            : '<input type="number" step="0.0001" class="semi-bom-use" data-s="' + esc(l.半成品编码) + '" data-f="' + esc(l.成品编码) + '" value="' + esc(l.单耗) + '" placeholder="' + usePh + '" title="' + usePh + '" style="width:92px;text-align:right">';
           var ops = '<div class="row-actions">'
-            + '<button class="icon-btn semi-bom-add" data-s="' + esc(l.半成品编码) + '" title="再关联一个成品">＋</button>';
+            + '<button class="icon-btn semi-bom-add" data-s="' + esc(l.半成品编码) + '" title="再关联一个父项">＋</button>';
           if (l.状态 !== '已锁定') ops += '<button class="icon-btn del semi-bom-del" data-s="' + esc(l.半成品编码) + '" data-f="' + esc(l.成品编码) + '" title="删除该关联">🗑</button>';
           ops += '</div>';
           return '<tr>' + (l === r.links[0] ? headCells : '')
-            + '<td>' + finishCell + '</td>'
+            + '<td>' + parentCell + '</td>'
             + '<td class="num">' + score + '</td>'
             + '<td>' + statusCtrl(l) + '</td>'
             + '<td>' + useCtrl + '</td>'
@@ -755,33 +760,56 @@
     });
   }
 
-  /** 弹窗：为半成品新增一个成品关联（一对多） */
+  /** 弹窗：为半成品新增一个父项关联（父项可为成品或半成品，一对多） */
   function openAddBom(semiCode) {
     var m = state.matMap[semiCode] || {};
-    openModal('添加对应关系 · 半成品 ' + semiCode,
-      '<div style="margin-bottom:10px;color:#475569">' + esc(m.物料名称 || '') + '（一个半成品可关联多个成品，每箱成品耗用半成品按"单耗"填写）</div>'
+    openModal('添加对应关系 · 子件（半成品） ' + semiCode,
+      '<div style="margin-bottom:10px;color:#475569">' + esc(m.物料名称 || '') + '（一个半成品可被多个父项耗用。父项可以是成品，也可以是另一个半成品——用于车间加工后入库到半成品库的加工型半成品）</div>'
       + '<div style="display:flex;flex-direction:column;gap:10px">'
-      + '<label>成品编码 * <input id="bom-add-finish" list="finish-list" placeholder="输入或粘贴 13 位成品编码" style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:7px"></label>'
-      + '<label>单耗（公斤/箱，做 1 箱成品耗用多少公斤该半成品，可后补） <input id="bom-add-use" type="number" step="0.0001" style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:7px"></label>'
+      + '<label>父项编码 * <input id="bom-add-parent" list="parent-list" placeholder="成品或半成品编码" style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:7px"></label>'
+      + '<div class="hint" id="bom-add-parent-tip">父项类型：未选择（父项为成品时单耗按 公斤/箱；父项为半成品时按 子件主单位/父项主单位）</div>'
+      + '<label>单耗（做 1 个父项单位耗用多少该半成品，可后补） <input id="bom-add-use" type="number" step="0.0001" style="width:100%;padding:7px;border:1px solid #cbd5e1;border-radius:7px"></label>'
       + '<label class="hint"><input type="checkbox" id="bom-add-confirm"> 保存即为"已确认"定案（不勾选则保持待确认）</label>'
       + '</div>'
       + '<div class="btn-row" style="margin-top:14px;justify-content:flex-end"><button class="btn" id="bom-add-cancel">取消</button><button class="btn btn-primary" id="bom-add-ok">保存关联</button></div>');
+    function parentTip() {
+      var pc = $('#bom-add-parent').value.trim();
+      var tip = $('#bom-add-parent-tip');
+      if (!tip) return;
+      var pm = state.matMap[pc];
+      if (!pc) { tip.textContent = '父项类型：未选择（父项为成品时单耗按 公斤/箱；父项为半成品时按 子件主单位/父项主单位）'; return; }
+      if (!pm) { tip.textContent = '父项类型：编码不在物料档案，请核对；单耗单位按 子件主单位/父项主单位 填写'; return; }
+      if (pm.库存属性 === '半成品') {
+        tip.textContent = '父项类型：半成品（加工型）· 单耗 = 该半成品主单位 / 父项主单位';
+      } else {
+        tip.textContent = '父项类型：成品 · 单耗 = 公斤/箱（与历史口径一致）';
+      }
+    }
+    $('#bom-add-parent').addEventListener('input', parentTip);
     $('#bom-add-cancel').addEventListener('click', closeModal);
     $('#bom-add-ok').addEventListener('click', function () {
-      var fc = $('#bom-add-finish').value.trim();
-      if (!fc) { toast('请填写成品编码', 'err'); return; }
+      var pc = $('#bom-add-parent').value.trim();
+      if (!pc) { toast('请填写父项编码', 'err'); return; }
+      if (pc === semiCode) { toast('父项不能与子件相同（自关联会形成循环）', 'err'); return; }
+      var pm = state.matMap[pc];
+      if (pm && pm.库存属性 !== '成品' && pm.库存属性 !== '半成品') {
+        toast('父项必须是成品或半成品（当前物料属性：' + (pm.库存属性 || '未填') + '）', 'err'); return;
+      }
+      if (typeof BomTree !== 'undefined' && BomTree.wouldCreateCycle(state.bomLinks, pc, semiCode)) {
+        toast('该关联会形成 BOM 循环（父项已在子件的下游），请先检查现有对应关系', 'err'); return;
+      }
       var useV = $('#bom-add-use').value.trim();
       var patch = { 来源: '手工' };
       if (useV !== '') patch.单耗 = parseFloat(useV) || '';
       if ($('#bom-add-confirm').checked) patch.状态 = '已确认';
-      Importer.upsertBomLink(semiCode, fc, patch)
+      Importer.upsertBomLink(semiCode, pc, patch)
         .then(function () {
-          return DB.log({ 操作类型: '对应关系手工新增', 详情: { 半成品: semiCode, 成品: fc } });
+          return DB.log({ 操作类型: '对应关系手工新增', 详情: { 子件: semiCode, 父项: pc } });
         })
-        .then(function () { closeModal(); afterChange(); toast('已添加关联' + (state.matMap[fc] ? '' : '（成品编码不在档案，请核对）'), state.matMap[fc] ? 'ok' : 'warn'); })
+        .then(function () { closeModal(); afterChange(); toast('已添加关联' + (pm ? '' : '（父项编码不在档案，请核对）'), pm ? 'ok' : 'warn'); })
         .catch(function (e) { toast(e.message, 'err'); });
     });
-    setTimeout(function () { var el = $('#bom-add-finish'); if (el) el.focus(); }, 50);
+    setTimeout(function () { var el = $('#bom-add-parent'); if (el) el.focus(); }, 50);
   }
 
   function initSemi() {

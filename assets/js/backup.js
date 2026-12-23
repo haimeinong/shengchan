@@ -137,24 +137,27 @@
     XLSX.writeFile(wb, '销售欠货模板(备用).xlsx');
   }
 
-  /* ---------- 半成品 ↔ 成品 对应关系：导出 / 模板 ---------- */
-  var BOM_COLS = ['半成品编码', '半成品名称', '成品编码', '成品名称', '单耗(公斤/箱)', '确认状态', '匹配度', '来源', '更新时间'];
+  /* ---------- 半成品对应关系：导出 / 模板（父项可为成品或半成品） ---------- */
+  var BOM_COLS = ['子件编码', '子件名称', '子件类型', '父项编码', '父项名称', '父项类型', '单耗(子件单位/父项单位)', '确认状态', '匹配度', '来源', '更新时间'];
 
   function exportBomLinks() {
     return Promise.all([DB.all('bom'), DB.all('material')]).then(function (r) {
       var links = r[0], mats = r[1];
       var mm = {};
       mats.forEach(function (m) { mm[m.物料编码] = m; });
-      if (links.length === 0) throw new Error('暂无半成品↔成品对应关系可导出');
+      if (links.length === 0) throw new Error('暂无可导出的对应关系');
       var rows = links.slice().sort(function (a, b) {
         return a.半成品编码.localeCompare(b.半成品编码) || a.成品编码.localeCompare(b.成品编码);
       }).map(function (l) {
+        var cm = mm[l.半成品编码] || {}, pm = mm[l.成品编码] || {};
         return {
-          半成品编码: l.半成品编码,
-          半成品名称: (mm[l.半成品编码] || {}).物料名称 || '',
-          成品编码: l.成品编码,
-          成品名称: (mm[l.成品编码] || {}).物料名称 || '',
-          '单耗(公斤/箱)': l.单耗 == null ? '' : l.单耗,
+          子件编码: l.半成品编码,
+          子件名称: cm.物料名称 || '',
+          子件类型: cm.库存属性 || '',
+          父项编码: l.成品编码,
+          父项名称: pm.物料名称 || '',
+          父项类型: pm.库存属性 || '',
+          '单耗(子件单位/父项单位)': l.单耗 == null ? '' : l.单耗,
           确认状态: l.状态 || '待确认',
           匹配度: l.匹配度 == null ? '' : l.匹配度 + '%',
           来源: l.来源 || '',
@@ -162,24 +165,24 @@
         };
       });
       var ws = XLSX.utils.json_to_sheet(rows, { header: BOM_COLS });
-      ws['!cols'] = [{ wch: 12 }, { wch: 24 }, { wch: 16 }, { wch: 26 }, { wch: 13 }, { wch: 10 }, { wch: 8 }, { wch: 8 }, { wch: 20 }];
+      ws['!cols'] = [{ wch: 12 }, { wch: 24 }, { wch: 9 }, { wch: 16 }, { wch: 26 }, { wch: 9 }, { wch: 22 }, { wch: 10 }, { wch: 8 }, { wch: 8 }, { wch: 20 }];
       var wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, '半成品成品对应关系');
-      XLSX.writeFile(wb, '半成品成品对应关系_' + stamp() + '.xlsx');
+      XLSX.utils.book_append_sheet(wb, ws, '半成品对应关系');
+      XLSX.writeFile(wb, '半成品对应关系_' + stamp() + '.xlsx');
     });
   }
 
   function downloadBomTemplate() {
-    var headers = ['半成品编码', '半成品名称', '成品编码', '成品名称', '单耗(公斤/箱)', '确认状态'];
+    var headers = ['子件编码', '子件名称', '父项编码', '父项名称', '父项类型', '单耗(子件单位/父项单位)', '确认状态'];
     var sample = [
-      ['300006', '乐家客孜然粉（半成品）', '6926502317665', '孜然粉', 12.5, '已确认'],
-      ['300008', '辣椒粉（半成品）', '6926502300230', '辣椒粉调味料', 10, '待确认']
+      ['300006', '乐家客孜然粉（半成品）', '6926502317665', '孜然粉', '成品', 12.5, '已确认'],
+      ['300008', '辣椒粉（半成品）', '300006', '乐家客孜然粉（半成品）', '半成品', 0.35, '待确认']
     ];
     var ws = XLSX.utils.aoa_to_sheet([headers].concat(sample));
-    ws['!cols'] = [{ wch: 12 }, { wch: 24 }, { wch: 16 }, { wch: 22 }, { wch: 13 }, { wch: 10 }];
+    ws['!cols'] = [{ wch: 12 }, { wch: 24 }, { wch: 16 }, { wch: 26 }, { wch: 10 }, { wch: 22 }, { wch: 10 }];
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, '对应关系导入');
-    XLSX.writeFile(wb, '半成品成品对应关系模板.xlsx');
+    XLSX.writeFile(wb, '半成品对应关系模板.xlsx');
   }
 
   global.Backup = {
