@@ -260,9 +260,9 @@
       <section class="view" id="view-semi">
         <div class="panel semi-panel">
           <div class="semi-head">
-            <div class="semi-title">半成品 ↔ 成品对应维护（支持一对多）</div>
+            <div class="semi-title">半成品对应关系维护（父项：成品 / 半成品，支持一对多）</div>
             <div class="semi-topright">
-              <input type="search" id="semi-search" placeholder="筛选：编码/名称/成品">
+              <input type="search" id="semi-search" placeholder="筛选：编码/名称/父项">
               <select id="semi-filter">
                 <option value="">全部</option>
                 <option value="一对多">一对多</option>
@@ -275,7 +275,7 @@
             </div>
           </div>
           <div class="semi-desc">
-            一个半成品可关联多个成品（点「＋」新增），每种成品各填一个单耗系数（做 1 箱成品耗用多少公斤半成品）。候选由名称模糊匹配生成，匹配度 &lt; 88% 务必人工复核。确认状态为「确认」即视为定案，不随库存数据更新而变化。
+            每行左侧是「子件=半成品」，右侧「关联父项」可以是成品，也可以是另一个半成品——用于加工型半成品（车间加工后入库到半成品库，再被上层半成品或成品耗用）。点「＋」新增父项，每箱/每个父项耗用多少该半成品按「单耗」填写：父项是成品时为 公斤/箱，父项是半成品时为 子件主单位/父项主单位。需求测算会按层级逐级展开，半成品库存逐级抵扣。候选由名称模糊匹配生成，匹配度 &lt; 88% 务必人工复核。确认状态为「确认」即视为定案，不随库存数据更新而变化。
           </div>
 
           <div class="semi-toolbar">
@@ -295,12 +295,12 @@
             <table class="grid semi-grid" id="semi-table">
               <thead><tr>
                 <th>半成品编码</th><th>半成品名称</th><th class="num">库存</th><th>单位</th>
-                <th>关联成品（可多条）</th><th class="num">匹配度</th><th>确认结果</th><th>单耗（公斤/箱）</th><th>操作</th>
+                <th>关联父项（成品/半成品，可多条）</th><th class="num">匹配度</th><th>确认结果</th><th>单耗（子件单位/父项单位）</th><th>操作</th>
               </tr></thead>
               <tbody></tbody>
             </table>
           </div>
-          <datalist id="finish-list"></datalist>
+          <datalist id="parent-list"></datalist>
         </div>
       </section>
 
@@ -661,7 +661,7 @@
 
         <div class="panel">
           <div class="panel-head">
-            <h2>半成品需求对比<span class="hint">仅取「已确认」生产计划 · 仅用「已确认/已锁定」对应关系 · 多个成品共用同一半成品已按半成品汇总 · 展开主行看各成品来源 · 单位取半成品主单位（缺省公斤）</span></h2>
+            <h2>半成品需求对比<span class="hint">仅取「已确认」生产计划 · 仅用「已确认/已锁定」对应关系 · 按 BOM 层级逐级展开（成品 → 半成品 → 半成品…）· 共用半成品已合并后只扣一次库存 · 展开主行看各父项来源 · 单位取半成品主单位（缺省公斤）</span></h2>
             <div class="filter-bar">
               <label class="inline-label">计划月份 <input type="month" id="sd-month"></label>
               <span class="seg" id="sd-basis">
@@ -669,7 +669,7 @@
                 <button data-b="plan" title="需求量 = 计划数量 × 单耗（不看已入库）">按计划全额</button>
               </span>
               <input type="search" id="sd-search" placeholder="筛选：半成品 / 成品 编码 / 名称">
-              <button class="btn btn-sm" id="sd-toggle-zero" type="button" title="默认隐藏「计划数量为0」的成品明细，点击后展开显示该半成品能制作的全部成品">显示计划为0的成品</button>
+              <button class="btn btn-sm" id="sd-toggle-zero" type="button" title="默认隐藏本期无需求的父项明细，点击后显示该半成品的全部关联父项">显示无需求的父项</button>
               <button class="btn btn-sm" id="sd-export" type="button" title="按当前筛选结果导出 Excel">导出 Excel</button>
             </div>
           </div>
@@ -679,13 +679,13 @@
                 <thead><tr>
                   <th>半成品编码</th><th>半成品名称</th><th>单位</th>
                   <th class="num">当前库存</th><th class="num">合计需求量</th><th class="num">缺口</th>
-                  <th>状态</th><th class="num">关联成品</th><th>操作</th>
+                  <th>状态</th><th class="num">关联来源</th><th>操作</th>
                 </tr></thead>
                 <tbody></tbody>
               </table>
             </div>
           </div>
-          <div class="panel-foot">口径：待产数量 = 计划数量 − 实际入库数量（已入库≥计划则记为 0，即不再计算半成品用量）；需求量 = 待产数量 × 单耗（公斤/箱）；多个成品共用同一半成品时按半成品汇总合计。缺口 = 合计需求量 − 半成品当前库存（取最新半成品快照），库存充足时显示「—」。单耗缺失的对应关系标「待补充」并计入关联成品数，但不计入需求量。成品来源默认只显示「计划数量&gt;0」的成品，点「显示计划为0的成品」可查看该半成品能制作的全部成品。</div>
+          <div class="panel-foot">口径：顶层需求 = 已确认成品计划的待产数量（计划数量 − 实际入库，已入库≥计划记 0）；子件需求量 = 父项需求量 × 单耗。半成品按层级逐级展开：父项为成品时单耗为 公斤/箱，父项为半成品时为 子件主单位/父项主单位。多个父项共用同一半成品时先合并需求再扣一次库存，扣完库存后的需求继续向下一层展开。缺口 = 合计需求量 − 半成品当前库存（取最新半成品快照），库存充足时显示「—」。单耗缺失的对应关系标「待补充」并计入关联来源，但不计入需求量；循环关系的半成品标「BOM循环」且不再向下展开。来源明细默认只显示本期有需求的父项，点「显示无需求的父项」可查看全部关联。</div>
         </div>
 
         <!-- 提示：已确认计划但未维护半成品对应关系 -->
@@ -927,7 +927,7 @@
 
           <div class="panel">
             <div class="panel-head">
-              <h2>半成品排产需求清单<span class="hint">按 子分类 / 产品形态 / 包装形式 匹配半成品工段 · 点「详情」查看成品来源 · 缺口 = 需求 − 库存 − 在途</span></h2>
+              <h2>半成品排产需求清单<span class="hint">按 子分类 / 产品形态 / 包装形式 匹配半成品工段 · 按 BOM 层级逐级展开（成品 → 半成品 → 半成品…）· 点「详情」查看需求来源 · 缺口 = 需求 − 库存 − 在途</span></h2>
               <div class="filter-bar">
                 <input type="search" id="ss-search" placeholder="筛选：编码/名称/系列">
                 <select id="ss-line-filter"><option value="">全部产线</option></select>
@@ -1498,17 +1498,18 @@
 
 <script src="assets/lib/xlsx.full.min.js?v=20261014a"></script>
 <script src="assets/js/db.js?v=20261204a"></script>
-<script src="assets/js/import.js?v=20261218a"></script>
-<script src="assets/js/backup.js?v=20261014a"></script>
+<script src="assets/js/bom-tree.js?v=20261222a"></script>
+<script src="assets/js/import.js?v=20261222a"></script>
+<script src="assets/js/backup.js?v=20261222a"></script>
 <script src="assets/js/capacity.js?v=20261204d"></script>
 <script src="assets/js/replenish.js?v=20261202a"></script>
 <script src="assets/js/plan.js?v=20261202a"></script>
-<script src="assets/js/semidemand.js?v=20261020b"></script>
+<script src="assets/js/semidemand.js?v=20261222a"></script>
 <script src="assets/js/schedule.js?v=20261218a"></script>
-<script src="assets/js/schedule-semi.js?v=20261218a"></script>
-<script src="assets/js/schedule-sim.js?v=20261204a"></script>
+<script src="assets/js/schedule-semi.js?v=20261222a"></script>
+<script src="assets/js/schedule-sim.js?v=20261222a"></script>
 <script src="assets/js/plan-review.js?v=20261215a"></script>
-<script src="assets/js/app.js?v=20261218a"></script>
+<script src="assets/js/app.js?v=20261222a"></script>
 <script>
 /* 版本自检：页面与脚本版本不一致时给出明确提示（常见于 JS 未上传或浏览器缓存旧脚本） */
 window.addEventListener('load', function () {
