@@ -137,7 +137,11 @@
           roots: roots,
           stock: stock,
           isSemi: function (c) { return !!state.semiByCode[c]; },
-          nameOf: function (c) { return ((state.semiByCode[c] || state.finByCode[c] || {}).物料名称) || ''; }
+          nameOf: function (c) { return ((state.semiByCode[c] || state.finByCode[c] || {}).物料名称) || ''; },
+          /* 父项按「建议生产量」向下展开：批量生产会真实耗用下一层子件 */
+          planOf: (typeof SemiBatch !== 'undefined') ? function (c, ctx) {
+            return SemiBatch.suggest(SemiBatch.paramsOf(state.semiByCode[c] || {}), ctx);
+          } : null
         })
       : { items: {}, list: [] };
 
@@ -189,6 +193,17 @@
         cycle: !!it.cycle,
         sources: sources
       };
+      /* 建议生产量：按半成品批量策略取整（跟单 / 补货点），由 BomTree 同步计算 */
+      if (typeof SemiBatch !== 'undefined') {
+        var bp = SemiBatch.paramsOf(sm);
+        var pi = it.planInfo || {};
+        row.suggest = it.plan || 0;
+        row.surplus = pi.surplus || 0;
+        row.suggestReason = pi.reason || '';
+        row.buy = !!pi.buy;
+        row.policy = bp.生产策略;
+        row.batchMissing = !SemiBatch.hasBatch(bp) && bp.供应方式 !== '外购';
+      }
       row.status = statusOf(row);
       rows.push(row);
     });
@@ -264,7 +279,7 @@
       + '<tbody>' + rows.map(function (s) {
           var note;
           if (s.type === '半成品') {
-            note = '父项需求 ' + fmtNum(s.base) + '（已扣父项库存后向下展开）';
+            note = '父项按建议生产量 ' + fmtNum(s.base) + ' 展开（已扣库存，含批量结余）';
           } else if (s.planned) {
             note = '计划 ' + fmtNum(s.planQty) + ' · 已入库 ' + (s.inQty == null ? '—' : fmtNum(s.inQty)) + ' · 待产 ' + fmtNum(s.base);
           } else {
@@ -285,7 +300,7 @@
   function renderTable(rows) {
     var tb = $('#sd-table tbody'); if (!tb) return;
     if (!rows.length) {
-      tb.innerHTML = '<tr><td colspan="9" class="empty">无可测算的半成品（需先在「月度生产规划」确认计划，并在「半成品管理」维护已确认对应关系）</td></tr>';
+      tb.innerHTML = '<tr><td colspan="11" class="empty">无可测算的半成品（需先在「月度生产规划」确认计划，并在「半成品管理」维护已确认对应关系）</td></tr>';
       return;
     }
     var html = '';
@@ -304,6 +319,12 @@
         + '<td class="num">' + (r.hasStock ? fmtNum(r.inv) : '—') + '</td>'
         + '<td class="num">' + fmtNum(r.demand) + '</td>'
         + '<td class="num' + gapCls + '">' + (r.gap > 0 ? fmtNum(r.gap) : '—') + '</td>'
+        + '<td class="num">' + (r.suggest > 0 ? fmtNum(r.suggest) : '—')
+          + (r.suggest > 0 && r.gap > r.suggest ? ' <span class="muted" title="建议生产量低于缺口：可能受最大库存或批量限制">⚠</span>' : '')
+          + (r.suggestReason ? ' <span class="muted" title="' + esc(r.suggestReason) + '">ⓘ</span>' : '')
+          + (r.batchMissing ? ' <span class="muted" title="未维护生产批量，按缺口排产">(未维护批量)</span>' : '')
+        + '</td>'
+        + '<td class="num">' + (r.surplus > 0 ? fmtNum(r.surplus) : '—') + '</td>'
         + '<td><span class="repl-badge ' + r.status.cls + '">' + r.status.txt + '</span></td>'
         + '<td class="num">' + r.sources.length
           + (r.absentUse ? ' <span class="muted">(待补充 ' + r.absentUse + ')</span>' : '')
@@ -312,7 +333,7 @@
         + '<td><button class="btn btn-link btn-sm sd-toggle" data-code="' + esc(r.code) + '">' + (open ? '收起' : '展开') + '</button></td>'
         + '</tr>';
       if (open) {
-        html += '<tr class="plan-detail-row"><td colspan="9"><div class="plan-detail">'
+        html += '<tr class="plan-detail-row"><td colspan="11"><div class="plan-detail">'
           + '<div class="plan-detail-left" style="flex:1 1 100%"><b>需求来源（' + srcShow.length + ' / ' + r.sources.length + '）</b>'
           + (r.absentUse ? '<span class="muted"> · ' + r.absentUse + ' 条单耗待补充，未计入需求量</span>' : '')
           + (srcShow.length
@@ -368,7 +389,7 @@
     var rows = filterRows(r.rows);
     if (!rows.length) { toast('当前筛选条件下没有可导出的数据', 'warn'); return; }
 
-    var summaryCols = ['半成品编码', '半成品名称', '单位', 'BOM层级', '当前库存', '合计需求量', '缺口', '状态', '关联来源数'];
+    var summaryCols = ['半成品编码', '半成品名称', '单位', 'BOM层级', '当前库存', '合计需求量', '缺口', '建议生产量', '预计结余', '触发原因', '状态', '关联来源数'];
     var summary = rows.map(function (x) {
       return {
         半成品编码: x.code,
@@ -378,6 +399,9 @@
         当前库存: x.hasStock ? x.inv : '',
         合计需求量: Math.round(x.demand * 100) / 100,
         缺口: x.gap > 0 ? Math.round(x.gap * 100) / 100 : '',
+        建议生产量: x.suggest || '',
+        预计结余: x.surplus || '',
+        触发原因: x.suggestReason || '',
         状态: x.cycle ? 'BOM循环' : x.status.txt,
         关联来源数: x.sources.length
       };
@@ -396,7 +420,7 @@
           单耗: s.use == null ? '' : s.use,
           需求量: s.use == null ? '' : Math.round(s.qty * 100) / 100,
           说明: s.type === '半成品'
-            ? ('父项需求 ' + s.base + '（已扣父项库存后展开）')
+            ? ('父项按建议生产量 ' + s.base + ' 展开（已扣库存，含批量结余）')
             : (s.planned ? ('计划 ' + s.planQty + ' · 已入库 ' + (s.inQty == null ? 0 : s.inQty) + ' · 待产 ' + s.base) : '本期无已确认计划')
         });
       });
@@ -405,7 +429,7 @@
     try {
       var wb = XLSX.utils.book_new();
       var ws1 = XLSX.utils.json_to_sheet(summary, { header: summaryCols });
-      ws1['!cols'] = [{ wch: 16 }, { wch: 22 }, { wch: 8 }, { wch: 9 }, { wch: 11 }, { wch: 12 }, { wch: 10 }, { wch: 11 }, { wch: 11 }];
+      ws1['!cols'] = [{ wch: 16 }, { wch: 22 }, { wch: 8 }, { wch: 9 }, { wch: 11 }, { wch: 12 }, { wch: 10 }, { wch: 12 }, { wch: 12 }, { wch: 18 }, { wch: 11 }, { wch: 11 }];
       XLSX.utils.book_append_sheet(wb, ws1, '半成品需求汇总');
       var ws2 = XLSX.utils.json_to_sheet(detail, { header: detailCols });
       ws2['!cols'] = [{ wch: 16 }, { wch: 20 }, { wch: 10 }, { wch: 16 }, { wch: 24 }, { wch: 12 }, { wch: 12 }, { wch: 11 }, { wch: 34 }];

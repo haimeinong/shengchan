@@ -430,7 +430,10 @@
       roots: roots,
       stock: stock,
       pending: pending,
-      isSemi: function (c) { return !!state.matMap[c] && state.matMap[c].库存属性 === '半成品'; }
+      isSemi: function (c) { return !!state.matMap[c] && state.matMap[c].库存属性 === '半成品'; },
+      planOf: (typeof SemiBatch !== 'undefined') ? function (c, ctx) {
+        return SemiBatch.suggest(SemiBatch.paramsOf(state.matMap[c] || {}), ctx);
+      } : null
     }) : { list: [] };
 
     var semi = [];

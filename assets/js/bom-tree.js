@@ -8,9 +8,11 @@
  * 唯一键仍为 [父项, 子件]，同一父项对同一子件只允许一条。
  *
  * 展开口径（逐级）：
- *   子件需求量 = 父项需求量 × 单耗
+ *   子件需求量 = 父项计划生产量 × 单耗
  *   父项需求量（半成品）= max(0, 父项累计需求 − 父项当前库存)
  *   缺口       = max(0, 累计需求 − 库存 − 在途)
+ *   父项计划生产量：默认等于净需求；若调用方传入 planOf（批量/补货策略），
+ *                 则按建议生产量向下展开——批量生产会真实耗用下一层子件。
  *   多个父项共用同一半成品时先合并需求再扣一次库存（拓扑序保证）。
  * 异常处理：循环/自环不继续向下展开并标记；单耗缺失不传播，计入 missingUse。
  * ============================================================ */
@@ -189,19 +191,31 @@
     order.forEach(function (c) {
       var n = nodes[c];
       finalize(n);
-      if (n.need <= 0) return;   /* 库存已覆盖，不再向子件传播 */
+      /* 向下展开的数量：默认按净需求；若调用方提供批量策略(planOf)，
+       * 则按「建议生产量」展开——批量生产会真实耗用下一层子件 */
+      var plan = n.need;
+      if (opts.planOf) {
+        var pr = opts.planOf(n.code, { need: n.need, gap: n.gap, avail: n.stock + n.pending, stock: n.stock, pending: n.pending });
+        if (pr) {
+          n.planInfo = pr;
+          /* 按实际建议生产量向下耗用：补货型可能只补一批、也可能因最大库存而少于净需求 */
+          if (pr.qty != null && isFinite(+pr.qty) && +pr.qty >= 0) plan = +pr.qty;
+        }
+      }
+      n.plan = plan;
+      if (plan <= 0) return;   /* 无需生产，不再向子件传播 */
       edges.forEach(function (e) {
         if (e.parent !== c) return;
         var child = node(e.child);
         if (child.level < n.level + 1) child.level = n.level + 1;
         if (e.use == null) {
           child.missingUse++;
-          child.sources.push(mkSource(e, { type: '半成品', name: nameOf(c), base: n.need, level: n.level }, 0));
+          child.sources.push(mkSource(e, { type: '半成品', name: nameOf(c), base: plan, level: n.level }, 0));
           return;
         }
-        var q = n.need * e.use;
+        var q = plan * e.use;
         child.gross = r6(child.gross + q);
-        child.sources.push(mkSource(e, { type: '半成品', name: nameOf(c), base: n.need, level: n.level }, q));
+        child.sources.push(mkSource(e, { type: '半成品', name: nameOf(c), base: plan, level: n.level }, q));
       });
     });
 
@@ -211,6 +225,7 @@
       if (order.indexOf(c) >= 0) return;
       nodes[c].cycle = true;
       finalize(nodes[c]);
+      nodes[c].plan = nodes[c].need;
       blocked.push(c);
     });
 

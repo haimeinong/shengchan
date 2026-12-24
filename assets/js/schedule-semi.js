@@ -292,6 +292,10 @@
     });
 
     var links = (typeof BomTree !== 'undefined' && BomTree.activeOnly) ? BomTree.activeOnly(state.boms) : [];
+    function planOf(code, ctx) {
+      if (typeof SemiBatch === 'undefined') return null;
+      return SemiBatch.suggest(SemiBatch.paramsOf(state.semiMatMap[code] || {}), ctx);
+    }
     var res = (typeof BomTree !== 'undefined' && BomTree.explode)
       ? BomTree.explode({
           links: links,
@@ -299,7 +303,8 @@
           stock: stock,
           pending: pending,
           isSemi: function (c) { return !!state.semiMatMap[c]; },
-          nameOf: function (c) { return ((state.allMatMap[c] || {}).物料名称) || ''; }
+          nameOf: function (c) { return ((state.allMatMap[c] || {}).物料名称) || ''; },
+          planOf: planOf
         })
       : { list: [] };
 
@@ -319,11 +324,18 @@
     }
 
     (res.list || []).forEach(function (it) {
-      if (!(it.gap > 0.0001)) return;   /* 库存+在途已覆盖，不重复推荐 */
+      /* 建议生产量：按物料主数据的生产策略取整（跟单 / 补货点 / 外购），BomTree 已同步计算 */
+      var sg = it.planInfo || { qty: it.plan || 0, surplus: 0, reason: '', buy: false };
+      if (!(sg.qty > 0.0001)) return;   /* 库存/在途已覆盖，或补货点未触发、外购 */
       var r = slot(it.code);
       r.need = it.gross;
+      r.netNeed = it.need;
       r.gap = round2(it.gap);
-      r.qty = r.gap;
+      r.suggestQty = sg.qty;
+      r.surplus = sg.surplus;
+      r.suggestReason = sg.reason;
+      r.buy = sg.buy;
+      r.qty = sg.qty;
       r.stock = it.stock;
       r.hasStock = it.hasStock;
       r.pending = it.pending;
@@ -343,7 +355,7 @@
     Object.keys(byCode).forEach(function (code) {
       var r = byCode[code];
       r.scheduled = 0;
-      r.remaining = r.gap;
+      r.remaining = r.qty;
       var lab = laborOf(r.key);
       r.labor = lab;
       r.line = lab.line;
@@ -354,8 +366,8 @@
       r.deviceType = lab.deviceType;
       r.unitBad = lab.unitBad;
       r.setupHours = ((state.cfg.incChange ? lab.change : 0) + (state.cfg.incPick ? lab.pick : 0)) / 60;
-      r.batches = state.cfg.batchMax > 0 ? Math.max(1, Math.ceil(r.gap / state.cfg.batchMax)) : 1;
-      r.hours = r.gap * r.unitHours + r.batches * r.setupHours;
+      r.batches = state.cfg.batchMax > 0 ? Math.max(1, Math.ceil(r.qty / state.cfg.batchMax)) : 1;
+      r.hours = r.qty * r.unitHours + r.batches * r.setupHours;
       /* 优先级：被已确认成品生产订单需要的排前 */
       var on = orderNeed[code] || 0;
       r.orderNeed = on;
@@ -515,11 +527,11 @@
     if (!tb) return;
     var rows = state.demand.filter(demandMatches);
     if (!state.demand.length) {
-      tb.innerHTML = '<tr><td colspan="16" class="empty">' + emptyDemandTip() + '</td></tr>';
+      tb.innerHTML = '<tr><td colspan="17" class="empty">' + emptyDemandTip() + '</td></tr>';
       return;
     }
     if (!rows.length) {
-      tb.innerHTML = '<tr><td colspan="16" class="empty">当前筛选下没有匹配的半成品</td></tr>';
+      tb.innerHTML = '<tr><td colspan="17" class="empty">当前筛选下没有匹配的半成品</td></tr>';
       return;
     }
     var html = '';
@@ -536,6 +548,10 @@
         + '<td class="num">' + (r.hasStock ? fmtNum(r.stock) : '<span class="muted">—</span>') + '</td>'
         + '<td class="num">' + (r.pending ? fmtNum(r.pending) : '—') + '</td>'
         + '<td class="num neg">' + fmtNum(r.gap) + '</td>'
+        + '<td class="num">' + fmtNum(r.qty)
+          + (r.qty < r.gap ? ' <span class="muted" title="建议生产量低于缺口：可能受最大库存或批量限制">⚠</span>' : '')
+          + (r.surplus > 0 ? '<div class="muted" style="font-size:11px">结余 ' + fmtNum(r.surplus) + '</div>' : '')
+          + (r.buy ? '<div class="muted" style="font-size:11px">外购</div>' : '') + '</td>'
         + '<td>' + lineTxt + '</td>'
         + '<td>' + esc(r.sectionCode || '—') + '</td>'
         + '<td>' + esc(r.deviceType || '手工生产组') + '</td>'
@@ -546,7 +562,7 @@
         + '<td><button class="btn btn-link btn-sm ss-detail-btn" data-code="' + esc(r.code) + '">' + (open ? '收起' : '详情') + '</button></td>'
         + '</tr>';
       if (open) {
-        html += '<tr class="plan-detail-row"><td colspan="16"><div class="plan-detail">'
+        html += '<tr class="plan-detail-row"><td colspan="17"><div class="plan-detail">'
           + '<div class="plan-detail-left" style="flex:1 1 100%"><b>需求来源（' + Object.keys(r.sources).length + '）</b>'
           + sourceTable(r)
           + (r.labor.missing ? '<div class="muted" style="margin-top:6px">无法排产：' + esc(r.labor.missing) + '</div>' : '')

@@ -1422,7 +1422,7 @@
   /* ================================================================
    * 视图：物料主数据
    * ================================================================ */
-  var MAT_FIELDS = ['物料编码', '物料名称', '产品系列', '子分类(包装形态)', '规格型号', '箱规', '单位换算比', '库存属性', '产品形态', '包装形式', '主单位', '安全水位', '目标库存天数'];
+  var MAT_FIELDS = ['物料编码', '物料名称', '产品系列', '子分类(包装形态)', '规格型号', '箱规', '单位换算比', '库存属性', '产品形态', '包装形式', '主单位', '供应方式', '生产策略', '最小批量', '标准批量', '安全库存', '补货点', '最大库存', '安全水位', '目标库存天数'];
 
   /* ---------------- 物料主数据导出 Excel（按当前筛选条件） ---------------- */
   function exportMaterialXLSX() {
@@ -1621,6 +1621,10 @@
     var o = {};
     MAT_FIELDS.forEach(function (f) { var el = meEl(f); if (el) o[f] = el.value.trim(); });
     if (!o.物料编码) { toast('物料编码不能为空', 'err'); return; }
+    if (typeof SemiBatch !== 'undefined') {
+      var errs = SemiBatch.validate(SemiBatch.paramsOf(o));
+      if (errs.length) { toast(errs[0], 'err'); return; }
+    }
     var isNew = !origCode;
     if (isNew && state.matMap[o.物料编码]) { toast('该编码已存在', 'err'); return; }
     var old = isNew
