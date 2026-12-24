@@ -679,13 +679,14 @@
                 <thead><tr>
                   <th>半成品编码</th><th>半成品名称</th><th>单位</th>
                   <th class="num">当前库存</th><th class="num">合计需求量</th><th class="num">缺口</th>
+                  <th class="num">建议生产量</th><th class="num">预计结余</th>
                   <th>状态</th><th class="num">关联来源</th><th>操作</th>
                 </tr></thead>
                 <tbody></tbody>
               </table>
             </div>
           </div>
-          <div class="panel-foot">口径：顶层需求 = 已确认成品计划的待产数量（计划数量 − 实际入库，已入库≥计划记 0）；子件需求量 = 父项需求量 × 单耗。半成品按层级逐级展开：父项为成品时单耗为 公斤/箱，父项为半成品时为 子件主单位/父项主单位。多个父项共用同一半成品时先合并需求再扣一次库存，扣完库存后的需求继续向下一层展开。缺口 = 合计需求量 − 半成品当前库存（取最新半成品快照），库存充足时显示「—」。单耗缺失的对应关系标「待补充」并计入关联来源，但不计入需求量；循环关系的半成品标「BOM循环」且不再向下展开。来源明细默认只显示本期有需求的父项，点「显示无需求的父项」可查看全部关联。</div>
+          <div class="panel-foot">口径：顶层需求 = 已确认成品计划的待产数量（计划数量 − 实际入库，已入库≥计划记 0）；子件需求量 = 父项需求量 × 单耗。半成品按层级逐级展开：父项为成品时单耗为 公斤/箱，父项为半成品时为 子件主单位/父项主单位。多个父项共用同一半成品时先合并需求再扣一次库存，扣完库存后按该半成品的「建议生产量」继续向下一层展开（批量生产会真实耗用下一层子件，所以下一层需求可能高于上一层的净需求）。缺口 = 合计需求量 − 半成品当前库存（取最新半成品快照），库存充足时显示「—」。建议生产量按物料主数据的生产策略换算：跟单生产 = 缺口按标准批量向上取整（不低于最小批量）；补货点生产 = 可用库存低于补货点才补一批，且不超过最大库存；外购半成品只提示采购。预计结余 = 生产后可用库存 − 本期需求，会自动转入半成品库存参与下次抵扣。单耗缺失的对应关系标「待补充」并计入关联来源，但不计入需求量；循环关系的半成品标「BOM循环」且不再向下展开。来源明细默认只显示本期有需求的父项，点「显示无需求的父项」可查看全部关联。</div>
         </div>
 
         <!-- 提示：已确认计划但未维护半成品对应关系 -->
@@ -921,13 +922,13 @@
                   <button class="btn btn-primary btn-sm" id="ss-generate">生成/刷新排产建议</button>
                 </div>
               </div>
-              <div class="sched-tip">需求口径与「半成品需求参考」一致：取覆盖日期内已确认月计划的待产数量 × 单耗，扣除半成品最新库存与已确认在途；无对应关系或单耗的成品不计入。产能按「产能档案 → 半成品产能档案」中该形态已维护工段的实测值（缺实测用借鉴值）。确认后生成半成品生产订单，完工时自动写入半成品每日实际产出。</div>
+              <div class="sched-tip">需求口径与「半成品需求参考」一致：取覆盖日期内已确认月计划的待产数量 × 单耗，按 BOM 层级逐级展开，扣除半成品最新库存与已确认在途。建议生产量按物料主数据的生产策略换算：跟单生产按标准批量向上取整，补货点生产仅在可用库存低于补货点补一批（不超过最大库存），外购半成品不排产。产能按「产能档案 → 半成品产能档案」中该形态已维护工段的实测值（缺实测用借鉴值）。确认后生成半成品生产订单，完工时自动写入半成品每日实际产出。</div>
             </div>
           </div>
 
           <div class="panel">
             <div class="panel-head">
-              <h2>半成品排产需求清单<span class="hint">按 子分类 / 产品形态 / 包装形式 匹配半成品工段 · 按 BOM 层级逐级展开（成品 → 半成品 → 半成品…）· 点「详情」查看需求来源 · 缺口 = 需求 − 库存 − 在途</span></h2>
+              <h2>半成品排产需求清单<span class="hint">按 子分类 / 产品形态 / 包装形式 匹配半成品工段 · 按 BOM 层级逐级展开（成品 → 半成品 → 半成品…）· 点「详情」查看需求来源 · 缺口 = 需求 − 库存 − 在途 · 建议生产量按批量策略取整</span></h2>
               <div class="filter-bar">
                 <input type="search" id="ss-search" placeholder="筛选：编码/名称/系列">
                 <select id="ss-line-filter"><option value="">全部产线</option></select>
@@ -944,7 +945,7 @@
                 <table class="grid" id="ss-demand-table">
                   <thead><tr>
                     <th>优先级</th><th>半成品编码</th><th>物料名称</th><th>工艺形态</th>
-                    <th class="num">需求</th><th class="num">库存</th><th class="num">在途</th><th class="num">缺口</th>
+                    <th class="num">需求</th><th class="num">库存</th><th class="num">在途</th><th class="num">缺口</th><th class="num">建议生产量</th>
                     <th>分配产线</th><th>工段</th><th>设备组</th><th class="num">每小时产量</th><th class="num">预计工时(h)</th>
                     <th class="num">已排</th><th class="num">待排</th><th>操作</th>
                   </tr></thead>
@@ -1428,6 +1429,13 @@
         <label>产品形态<select id="me-产品形态"><option value="">未填</option><option>粉料</option><option>块料</option><option>酱料</option><option>原始香辛料</option></select></label>
         <label>包装形式<input type="text" id="me-包装形式" maxlength="40" placeholder="如 玻璃瓶装"></label>
         <label>主单位<input type="text" id="me-主单位" maxlength="10" placeholder="半成品缺省公斤"></label>
+        <label>供应方式<select id="me-供应方式"><option value="">未填</option><option>自制</option><option>外购</option></select></label>
+        <label>生产策略<select id="me-生产策略"><option value="">未填（跟单生产）</option><option>跟单生产</option><option>补货点生产</option></select></label>
+        <label>最小批量<input type="text" id="me-最小批量" maxlength="12" placeholder="低于此量按此量生产（半成品）"></label>
+        <label>标准批量<input type="text" id="me-标准批量" maxlength="12" placeholder="建议生产量按它取整（半成品）"></label>
+        <label>安全库存<input type="text" id="me-安全库存" maxlength="12" placeholder="保底库存（半成品）"></label>
+        <label>补货点<input type="text" id="me-补货点" maxlength="12" placeholder="低于它才补一批（补货点生产）"></label>
+        <label>最大库存<input type="text" id="me-最大库存" maxlength="12" placeholder="防超储/超保质期（半成品）"></label>
         <label>安全水位<input type="text" id="me-安全水位" maxlength="20"></label>
         <label>目标库存天数<input type="text" id="me-目标库存天数" maxlength="10" placeholder="空=用默认，0=不参与备货"></label>
       </div>
@@ -1498,18 +1506,19 @@
 
 <script src="assets/lib/xlsx.full.min.js?v=20261014a"></script>
 <script src="assets/js/db.js?v=20261204a"></script>
-<script src="assets/js/bom-tree.js?v=20261222a"></script>
+<script src="assets/js/bom-tree.js?v=20261223a"></script>
+<script src="assets/js/semi-batch.js?v=20261223a"></script>
 <script src="assets/js/import.js?v=20261222a"></script>
 <script src="assets/js/backup.js?v=20261222a"></script>
 <script src="assets/js/capacity.js?v=20261204d"></script>
 <script src="assets/js/replenish.js?v=20261202a"></script>
 <script src="assets/js/plan.js?v=20261202a"></script>
-<script src="assets/js/semidemand.js?v=20261222a"></script>
+<script src="assets/js/semidemand.js?v=20261223a"></script>
 <script src="assets/js/schedule.js?v=20261218a"></script>
-<script src="assets/js/schedule-semi.js?v=20261222a"></script>
-<script src="assets/js/schedule-sim.js?v=20261222a"></script>
+<script src="assets/js/schedule-semi.js?v=20261223a"></script>
+<script src="assets/js/schedule-sim.js?v=20261223a"></script>
 <script src="assets/js/plan-review.js?v=20261215a"></script>
-<script src="assets/js/app.js?v=20261222a"></script>
+<script src="assets/js/app.js?v=20261223a"></script>
 <script>
 /* 版本自检：页面与脚本版本不一致时给出明确提示（常见于 JS 未上传或浏览器缓存旧脚本） */
 window.addEventListener('load', function () {
