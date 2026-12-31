@@ -63,11 +63,14 @@
     '液态': 'L04',
     '分装': 'L05'
   };
-  function lineByFormBase(form) { return FORM_LINE_MAP[String(form || '').trim()] || ''; }
+  function lineByFormBase(form) {
+    var base = String(form || '').trim();
+    return state.formLine[base] || FORM_LINE_MAP[base] || '';
+  }
 
   /* ---------------- 内部状态 ---------------- */
   var state = {
-    worksections: [], capacities: [], outputs: [], materials: [], forms: [], formBase: {},
+    worksections: [], capacities: [], outputs: [], materials: [], forms: [], formBase: {}, formLine: {},
     filterText: '', currentLine: '',
     /* 半成品（v7）：独立三张表，与成品互不影响 */
     semiWs: [], semiCaps: [], semiOuts: [], semiMaterials: [], semiForms: [], semiFormMap: {},
@@ -84,7 +87,7 @@
   function loadAll() {
     return Promise.all([
       DB.all('worksection'), DB.all('capacity'), DB.all('output'), DB.all('material'),
-      DB.all('worksection_semi'), DB.all('capacity_semi'), DB.all('output_semi')
+      DB.all('worksection_semi'), DB.all('capacity_semi'), DB.all('output_semi'), DB.all('line_map')
     ])
       .then(function (r) {
         state.worksections = r[0] || [];
@@ -94,6 +97,13 @@
           return (b.id || 0) - (a.id || 0);
         });
         state.materials = r[3] || [];
+        /* 产品形态 → 默认生产线：取「包装形式为空」的形态级映射（物料主数据里维护） */
+        state.formLine = {};
+        (r[7] || []).forEach(function (x) {
+          var base = String(x.产品形态 || '').trim();
+          if (!base || String(x.包装形式 || '').trim()) return;
+          if (String(x.生产线 || '').trim()) state.formLine[base] = x.生产线;
+        });
         /* 成品矩阵行 = 工艺形态（产品形态-包装形式，如 粉料-玻璃瓶装；未填包装形式则仅产品形态）
          * 只取成品物料，避免半成品的产品形态/包装形式混入成品档案与成品录入下拉 */
         var formSet = {};

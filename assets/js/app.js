@@ -5,7 +5,7 @@
   'use strict';
 
   /* ---------------- 全局状态 ---------------- */
-  var state = { materials: [], stocks: [], backorders: [], logs: [], bomLinks: [], matMap: {}, formOpts: { '成品': [], '半成品': [] }, view: 'stock' };
+  var state = { materials: [], stocks: [], backorders: [], logs: [], bomLinks: [], matMap: {}, formOpts: { '成品': [], '半成品': [] }, formLine: {}, view: 'stock' };
   var BO_STATUSES = ['待排产', '排产中', '可发货', '已结清'];
 
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -41,9 +41,28 @@
     '成品': ['粉料', '块料', '酱料', '原始香辛料', '液态', '分装'],
     '半成品': []
   };
+  /* 生产线（与排产模块保持一致） */
+  var PROD_LINES = [
+    { code: 'L01', name: '整粒香辛料分装线', seq: '①' },
+    { code: 'L02', name: '粉碎与固态复合线', seq: '②' },
+    { code: 'L03', name: '半固态（炒制/调配）线', seq: '③' },
+    { code: 'L04', name: '液态调味料线', seq: '④' },
+    { code: 'L05', name: '分装线', seq: '⑤' }
+  ];
+  function prodLineLabel(code) {
+    var l = PROD_LINES.filter(function (x) { return x.code === code; })[0];
+    return l ? (l.seq + ' ' + l.name) : (code || '');
+  }
   function loadFormOptions() {
-    return DB.all('form_option').then(function (rows) {
-      rows = rows || [];
+    return Promise.all([DB.all('form_option'), DB.all('line_map')]).then(function (res) {
+      var rows = res[0] || [], maps = res[1] || [];
+      /* 产品形态 → 默认生产线：取「包装形式为空」的形态级映射记录 */
+      state.formLine = {};
+      maps.forEach(function (x) {
+        var base = String(x.产品形态 || '').trim();
+        if (!base || String(x.包装形式 || '').trim()) return;
+        if (String(x.生产线 || '').trim()) state.formLine[base] = x.生产线;
+      });
       if (!rows.length) {
         /* 首次使用：写入成品默认值（半成品留空，由用户自行维护）。用本地标记避免清空后又被重置 */
         var seeded = false;
@@ -1654,7 +1673,12 @@
       var list = formOptsOf(attr);
       box.innerHTML = list.length
         ? list.map(function (v) {
+            var line = state.formLine[v] || '';
+            var opts = '<option value="">未指定产线</option>' + PROD_LINES.map(function (l) {
+              return '<option value="' + l.code + '"' + (line === l.code ? ' selected' : '') + '>' + l.seq + ' ' + l.name + '</option>';
+            }).join('');
             return '<span class="fo-chip">' + esc(v)
+              + '<select class="fo-line" data-val="' + esc(v) + '" title="默认生产线">' + opts + '</select>'
               + '<button class="fo-del" data-attr="' + esc(attr) + '" data-val="' + esc(v) + '" title="删除">✕</button></span>';
           }).join('')
         : '<span class="fo-empty">暂无维护值' + (attr === '半成品' ? '（可按需自行添加）' : '') + '</span>';
@@ -1697,6 +1721,31 @@
       .catch(function (e) { toast('删除失败：' + (e.message || e), 'err'); });
   }
 
+  /** 保存某个产品形态的默认生产线（写入 dim_line_map 的形态级记录：包装形式为空） */
+  function setFormLine(form, line) {
+    form = String(form || '').trim();
+    if (!form) return;
+    var save;
+    if (!line) {
+      /* 选择「未指定」：删除形态级记录，回退到内置默认映射 */
+      save = DB.del('line_map', [form, '']);
+    } else {
+      var rec = { 产品形态: form, 包装形式: '', 生产线: line, 默认工段编号: '', 更新时间: todayStr() };
+      save = DB.get('line_map', [form, '']).then(function (old) {
+        if (old && old.默认工段编号) rec.默认工段编号 = old.默认工段编号;
+        return DB.put('line_map', rec);
+      });
+    }
+    save
+      .then(function () { return DB.log({ 操作类型: '产品形态产线映射', 详情: { 产品形态: form, 生产线: line || '未指定' } }); })
+      .then(loadFormOptions)
+      .then(function () {
+        renderFormOptLists();
+        toast(line ? ('「' + form + '」默认产线：' + prodLineLabel(line)) : ('已清除「' + form + '」的默认产线'), 'ok');
+      })
+      .catch(function (e) { toast('保存失败：' + (e.message || e), 'err'); });
+  }
+
   function initMaterial() {
     $('#btn-mat-add').addEventListener('click', function () { openMatEditor(null); });
     $('#btn-mat-export').addEventListener('click', exportMaterialXLSX);
@@ -1719,6 +1768,12 @@
       var b = e.target.closest('.fo-del');
       if (!b) return;
       delFormOpt(b.getAttribute('data-attr'), b.getAttribute('data-val'));
+    });
+    /* 产品形态 → 默认生产线：下拉变更即保存 */
+    $('#form-opt-lists').addEventListener('change', function (e) {
+      var sel = e.target;
+      if (!sel || !sel.classList || !sel.classList.contains('fo-line')) return;
+      setFormLine(sel.getAttribute('data-val'), sel.value);
     });
     /* 库存属性变化时，产品形态下拉切换为对应字典 */
     meEl('库存属性').addEventListener('change', function () { fillFormSelect(this.value, ''); });
