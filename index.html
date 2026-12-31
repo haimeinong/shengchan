@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="库存看板">
-<link rel="stylesheet" href="assets/css/style.css?v=20261212a">
+<link rel="stylesheet" href="assets/css/style.css?v=20261231a">
 </head>
 <body>
 <div class="app">
@@ -1452,7 +1452,7 @@
   <div class="modal" style="max-width:720px">
     <div class="modal-head"><h3>维护产品形态字典</h3><button class="btn btn-ghost" id="form-opt-close">✕</button></div>
     <div class="modal-body">
-      <p class="hint">按库存属性分别维护。物料主数据里「产品形态」下拉会根据该物料的库存属性显示对应列表；成品默认含 粉料/块料/酱料/原始香辛料/液态/分装，半成品可后续按需添加。</p>
+      <p class="hint">按库存属性分别维护。物料主数据里「产品形态」下拉会根据该物料的库存属性显示对应列表；成品默认含 粉料/块料/酱料/原始香辛料/液态/分装，半成品可后续按需添加。每个形态右侧可指定「默认生产线」（如 粉料 → ②粉碎与固态复合线），选择后立即保存：排产默认产线、产能矩阵行分组、产品线映射都会优先使用该配置；选「未指定产线」则回退内置默认（原始香辛料→①、粉料/块料→②、酱料→③）。</p>
       <div class="fo-cols" id="form-opt-lists">
         <div class="fo-col">
           <h4>成品</h4>
@@ -1510,7 +1510,7 @@
 <script src="assets/js/semi-batch.js?v=20261223a"></script>
 <script src="assets/js/import.js?v=20261222a"></script>
 <script src="assets/js/backup.js?v=20261222a"></script>
-<script src="assets/js/capacity.js?v=20261204d"></script>
+<script src="assets/js/capacity.js?v=20261231a"></script>
 <script src="assets/js/replenish.js?v=20261202a"></script>
 <script src="assets/js/plan.js?v=20261202a"></script>
 <script src="assets/js/semidemand.js?v=20261223a"></script>
@@ -1518,7 +1518,7 @@
 <script src="assets/js/schedule-semi.js?v=20261223a"></script>
 <script src="assets/js/schedule-sim.js?v=20261223a"></script>
 <script src="assets/js/plan-review.js?v=20261215a"></script>
-<script src="assets/js/app.js?v=20261223a"></script>
+<script src="assets/js/app.js?v=20261231a"></script>
 <script>
 /* 版本自检：页面与脚本版本不一致时给出明确提示（常见于 JS 未上传或浏览器缓存旧脚本） */
 window.addEventListener('load', function () {
